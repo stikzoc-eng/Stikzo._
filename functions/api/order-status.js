@@ -21,7 +21,7 @@ export async function onRequestPost({ request, env }) {
   if (!codes.length) return json({ orders: [] });
 
   const list = codes.map(c => `"${c}"`).join(',');
-  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at&order_code=in.(${encodeURIComponent(list)})`;
+  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at,courier,tracking_id,tracking_url&order_code=in.(${encodeURIComponent(list)})`;
   const res = await fetch(url, {
     headers: {
       apikey: env.SUPABASE_SERVICE_ROLE_KEY,
