@@ -20,15 +20,29 @@ export async function onRequestPost({ request, env }) {
     .slice(0, 20);
   if (!codes.length) return json({ orders: [] });
 
+  const headers = {
+    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`
+  };
   const list = codes.map(c => `"${c}"`).join(',');
-  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at,courier,tracking_id,tracking_url&order_code=in.(${encodeURIComponent(list)})`;
-  const res = await fetch(url, {
-    headers: {
-      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`
-    }
-  });
+  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at,courier,tracking_id,tracking_url,order_items(*)&order_code=in.(${encodeURIComponent(list)})`;
+  const res = await fetch(url, { headers });
   if (!res.ok) return json({ error: 'Could not load order status' }, 502);
   const orders = await res.json();
-  return json({ orders });
+
+  const ids = [...new Set(orders.flatMap(o => (o.order_items || []).map(i => String(i.product_id))))]
+    .filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id));
+  const pmap = {};
+  if (ids.length) {
+    const pr = await fetch(`${env.SUPABASE_URL}/rest/v1/products?select=id,name,image_url&id=in.(${ids.join(',')})`, { headers });
+    if (pr.ok) (await pr.json()).forEach(p => { pmap[String(p.id)] = p; });
+  }
+  const out = orders.map(({ order_items, ...o }) => ({
+    ...o,
+    items: (order_items || []).map(i => {
+      const p = pmap[String(i.product_id)] || {};
+      return { name: p.name || i.product_name || 'Product', image_url: p.image_url || '', quantity: i.quantity };
+    })
+  }));
+  return json({ orders: out });
 }
