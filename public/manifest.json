@@ -1,0 +1,13 @@
+{
+  "name": "STIKZO",
+  "short_name": "STIKZO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#FF9500",
+  "icons": [
+    {"src": "/stikzo-logo.jpg", "sizes": "512x512", "type": "image/jpeg"},
+    {"src": "/stikzo-logo.jpg", "sizes": "192x192", "type": "image/jpeg"}
+  ]
+}
