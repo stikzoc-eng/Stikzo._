@@ -82,16 +82,18 @@ function App(){
    if(gatePass.length<6){setGateMsg('Enter your 6-digit password');return;}
    setGateBusy(true);setGateMsg('');
    try{
-     const {data,error}=await supabase.auth.signInWithPassword({email:gateEmail,password:gatePass});
-     if(!error){setSession(data.session);}
-     else if(/invalid login credentials/i.test(error.message)){
-       if(/^\d{6}$/.test(gatePass)){
-         const r=await supabase.auth.signUp({email:gateEmail,password:gatePass});
+     const six=/^\d{6}$/.test(gatePass),strong=gatePass+'@Stikzo';
+     let res=await supabase.auth.signInWithPassword({email:gateEmail,password:six?strong:gatePass});
+     if(res.error&&six&&/invalid login credentials/i.test(res.error.message))res=await supabase.auth.signInWithPassword({email:gateEmail,password:gatePass});
+     if(!res.error){setSession(res.data.session);}
+     else if(/invalid login credentials/i.test(res.error.message)){
+       if(six){
+         const r=await supabase.auth.signUp({email:gateEmail,password:strong});
          if(r.error)setGateMsg(/already|registered/i.test(r.error.message)?'Wrong password for this Gmail.':r.error.message);
          else if(r.data.session)setSession(r.data.session);
          else setGateMsg('Could not log in. Check your password. (Owner: turn OFF "Confirm email" in Supabase.)');
        }else setGateMsg('Wrong password. New here? Use exactly 6 digits.');
-     }else setGateMsg(error.message);
+     }else setGateMsg(res.error.message);
    }catch{setGateMsg('Network problem. Try again.');}
    setGateBusy(false);
  };
