@@ -55,12 +55,51 @@ function App(){
  useEffect(()=>{try{const ref=new URLSearchParams(location.search).get('ref');if(ref&&/^[A-Za-z0-9]{4,16}$/.test(ref))localStorage.setItem('stikzo-ref',JSON.stringify({code:ref.toUpperCase(),t:Date.now()}));}catch{}},[]);
  useEffect(()=>{loadProducts(); if(supabase){supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthReady(true);}); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>subscription.unsubscribe();}},[]);
  useEffect(()=>{localStorage.setItem('stikzo-cart',JSON.stringify(cart));},[cart]);
+ const [gateEmail,setGateEmail]=useState(''),[gatePass,setGatePass]=useState(''),[gateStep,setGateStep]=useState('email'),[gateBusy,setGateBusy]=useState(false),[gateMsg,setGateMsg]=useState('');
+ const productsRef=useRef(products);productsRef.current=products;
+ useEffect(()=>{
+   const key=`${page}|${selected?.slug||''}|${category}`;
+   const url=page==='product'&&selected?`/product/${selected.slug}`:(page==='reels'?'/#reels':'/');
+   const st=history.state;
+   if(st&&st.k===key)return;
+   const entry={k:key,page,slug:selected?.slug||null,category,y:0};
+   if(!st||!st.k){if(page==='home'&&/^\/product\//.test(location.pathname))return;history.replaceState(entry,'',url);return;}
+   history.pushState(entry,'',url);
+ },[page,selected,category]);
+ useEffect(()=>{
+   const on=e=>{const st=e.state;setDrawer(false);setCheckout(false);
+     if(!st||!st.k){setSelected(null);setPage('home');setCategory('All products');return;}
+     setCategory(st.category||'All products');
+     if(st.page==='product'){const p=productsRef.current.find(x=>x.slug===st.slug);if(p){setSelected(p);setPage('product');}else{setSelected(null);setPage('home');}}
+     else{setSelected(null);setPage(st.page||'home');}
+     const y=st.y||0;setTimeout(()=>window.scrollTo(0,y),60);setTimeout(()=>window.scrollTo(0,y),350);};
+   window.addEventListener('popstate',on);return()=>window.removeEventListener('popstate',on);
+ },[]);
+ useEffect(()=>{let t;const on=()=>{clearTimeout(t);t=setTimeout(()=>{const s=history.state;if(s&&s.k)history.replaceState({...s,y:window.scrollY},'');},120)};window.addEventListener('scroll',on,{passive:true});return()=>{window.removeEventListener('scroll',on);clearTimeout(t);};},[]);
+ const gateNext=e=>{e.preventDefault();const em=gateEmail.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){setGateMsg('Enter a valid Gmail address');return;}setGateEmail(em);setGateMsg('');setGatePass('');setGateStep('pass');};
+ const gateSubmit=async e=>{
+   e.preventDefault();if(gateBusy)return;
+   if(gatePass.length<6){setGateMsg('Enter your 6-digit password');return;}
+   setGateBusy(true);setGateMsg('');
+   try{
+     const {data,error}=await supabase.auth.signInWithPassword({email:gateEmail,password:gatePass});
+     if(!error){setSession(data.session);}
+     else if(/invalid login credentials/i.test(error.message)){
+       if(/^\d{6}$/.test(gatePass)){
+         const r=await supabase.auth.signUp({email:gateEmail,password:gatePass});
+         if(r.error)setGateMsg(/already|registered/i.test(r.error.message)?'Wrong password for this Gmail.':r.error.message);
+         else if(r.data.session)setSession(r.data.session);
+         else setGateMsg('Could not log in. Check your password. (Owner: turn OFF "Confirm email" in Supabase.)');
+       }else setGateMsg('Wrong password. New here? Use exactly 6 digits.');
+     }else setGateMsg(error.message);
+   }catch{setGateMsg('Network problem. Try again.');}
+   setGateBusy(false);
+ };
  useEffect(()=>{localStorage.setItem('stikzo-my-orders',JSON.stringify(myOrders));},[myOrders]);
  useEffect(()=>{
    const match=location.pathname.match(/^\/product\/([^/]+)/);
    if(match){const p=products.find(x=>x.slug===match[1]); if(p){setSelected(p);setPage('product');}}
  },[products]);
- useEffect(()=>{if(page==='product'&&selected)history.replaceState({},'',`/product/${selected.slug}`); else if(page==='home')history.replaceState({},'','/');},[page,selected]);
  const filtered=useMemo(()=>products.filter(p=>(category==='All products'||(category==='Offers'?Number(p.mrp)>Number(p.price):p.category===category))&&(`${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase()))),[products,category,query]);
  const categories=useMemo(()=>Array.from(new Set([...products.map(p=>p.category).filter(Boolean),'Offers'])),[products]);
  const bestList=useMemo(()=>products.filter(p=>p.best_selling),[products]);
@@ -232,7 +271,7 @@ function App(){
    const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
    show(ios?'Tap Share, then "Add to Home Screen"':'Tap the browser menu (⋮), then "Install app" or "Add to Home screen"');
  };
- const signIn=async e=>{e.preventDefault();if(!supabase){show('Add Supabase settings to enable owner login');return;}const {data,error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPassword});if(error)show(error.message);else{setSession(data.session);setAdmin(true);setPage('admin');}};
+ const signIn=async e=>{e.preventDefault();if(!supabase){show('Add Supabase settings to enable owner login');return;}const {data,error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPassword});if(error){show(error.message);return;}const {data:isOwner,error:oe}=await supabase.rpc('is_owner');if(oe){show(oe.message);return;}if(!isOwner){show('This is not an owner account');return;}setSession(data.session);setAdmin(true);setPage('admin');};
  const signOut=async()=>{await supabase?.auth.signOut();setSession(null);setAdmin(false);setPage('home');};
  const submitOrder=async e=>{
    e.preventDefault(); if(!cart.length)return;
@@ -298,7 +337,31 @@ function App(){
  const mItem={display:'flex',alignItems:'center',gap:12,width:'100%',textAlign:'left',padding:'12px 14px',background:'none',border:'none',borderBottom:'1px solid #2a2a2a',color:'#fff',fontSize:16,cursor:'pointer'};
  const mic=(I,filled=true)=><I size={22} color={filled?'#111':'#FF9500'} fill={filled?'#FF9500':'none'}/>;
  const navItem=(label,Icon,pg,onClick)=>{const on=page===pg;return <button key={label} onClick={onClick} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:3,background:'none',border:'none',padding:'6px 2px',color:on?'#FF9500':'#fff',fontSize:12,fontWeight:on?700:500,whiteSpace:'nowrap',cursor:'pointer'}}><Icon size={24} color="#171717" fill="#FF9500" strokeWidth={2}/>{label}</button>};
- return <><header className="topbar"><Logo/><div className="search"><Search size={17}/><input placeholder="Search for products" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>{setCategory('All products');goPage('home')}}>Search</button></div><button className="cart-button" onClick={()=>setPage('cart')}><ShoppingCart/><b>{cartCount}</b></button><button className="mobile-menu" onClick={()=>setDrawer(!drawer)}><Menu/></button></header>
+ if(supabase&&!session){
+   const wrap={minHeight:'100vh',background:'#171717',display:'flex',alignItems:'center',justifyContent:'center',padding:20,fontFamily:"'DM Sans',sans-serif"};
+   const field={width:'100%',padding:'14px 16px',fontSize:16,borderRadius:12,border:'2px solid #FF9500',background:'#fff',color:'#171717',boxSizing:'border-box',marginBottom:12};
+   const goBtn={width:'100%',padding:14,fontSize:16,fontWeight:800,borderRadius:12,border:0,background:'#FF9500',color:'#171717',cursor:'pointer'};
+   const logoImg=<div style={{background:'#fff',borderRadius:20,padding:'10px 16px',display:'inline-block',marginBottom:18}}><img src="/stikzo-logo.jpg" alt="STIKZO" style={{width:150,display:'block'}}/></div>;
+   if(!authReady)return <div style={{...wrap,textAlign:'center'}}>{logoImg}</div>;
+   return <div style={wrap}><form onSubmit={gateStep==='email'?gateNext:gateSubmit} style={{width:'100%',maxWidth:380,textAlign:'center',color:'#fff'}}>
+     {logoImg}
+     <h1 style={{margin:'0 0 4px',fontSize:28}}>STIK<span style={{color:'#FF9500'}}>ZO</span> Login</h1>
+     <p style={{color:'#bbb',margin:'0 0 24px',fontSize:13,letterSpacing:1}}>SMART SHOPPING. BEST DEALS.</p>
+     {gateStep==='email'?<>
+       <label style={{display:'block',textAlign:'left',fontWeight:700,marginBottom:6}}>Your Gmail address</label>
+       <input type="email" autoFocus autoComplete="email" required placeholder="yourname@gmail.com" value={gateEmail} onChange={e=>setGateEmail(e.target.value)} style={field}/>
+       <button style={goBtn}>Next</button>
+     </>:<>
+       <p style={{margin:'0 0 14px',color:'#ddd'}}>{gateEmail} <button type="button" onClick={()=>{setGateStep('email');setGateMsg('');}} style={{background:'none',border:0,color:'#FF9500',fontWeight:700,cursor:'pointer'}}>Change</button></p>
+       <label style={{display:'block',textAlign:'left',fontWeight:700,marginBottom:6}}>6-digit password</label>
+       <input type="password" inputMode="numeric" autoFocus autoComplete="current-password" required placeholder="••••••" value={gatePass} onChange={e=>setGatePass(e.target.value)} style={field}/>
+       <p style={{color:'#aaa',fontSize:12,margin:'0 0 14px',textAlign:'left'}}>New here? Choose any 6 digits. Your account is created and you stay logged in on this phone.</p>
+       <button style={goBtn} disabled={gateBusy}>{gateBusy?'Please wait…':'Login'}</button>
+     </>}
+     {gateMsg&&<p style={{color:'#ff9e80',marginTop:14}}>{gateMsg}</p>}
+   </form></div>;
+ }
+ return <><style>{`.search{padding:3px 4px 3px 11px!important;border-radius:10px!important}.search input{padding:5px 0!important;font-size:13px!important}.search input::placeholder{color:#FF9500!important;opacity:1!important;font-weight:600}.search svg{color:#FF9500!important}.search button{background:#171717!important;color:#fff!important;padding:7px 13px!important;font-size:12px!important}@media(min-width:621px){.search{max-width:380px!important}}`}</style><header className="topbar"><Logo/><div className="search"><Search size={17}/><input placeholder="Search for products" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>{setCategory('All products');goPage('home')}}>Search</button></div><button className="cart-button" onClick={()=>setPage('cart')}><ShoppingCart/><b>{cartCount}</b></button><button className="mobile-menu" onClick={()=>setDrawer(!drawer)}><Menu/></button></header>
  <nav className="nav" style={{display:'flex',justifyContent:'space-around',gap:0,padding:'6px 4px',overflowX:'visible'}}>{navItem('Home',Home,'home',goHome)}{navItem('Category',LayoutGrid,'category',()=>goPage('category'))}{navItem('Best selling',Flame,'best',()=>goPage('best'))}{navItem('My orders',Package,'myorders',()=>goPage('myorders'))}</nav>
  <main>
  {page==='home'&&<><section id="products"><div className="section-head"><div><p className="eyebrow">THE STIKZO EDIT</p><h2>{category==='All products'?'Popular products':category}</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{filtered.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!filtered.length&&<div className="empty">No products found. Try another search.</div>}</section></>}
