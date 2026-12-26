@@ -640,7 +640,70 @@ function ImageViewer({images,start,onClose}){
   <div style={{position:'absolute',bottom:22,left:0,right:0,textAlign:'center',color:'#fff',fontSize:12,opacity:.8}}>Tap to zoom · Swipe for next photo</div>
  </div>}
 function Gallery({product}){const photos=photosOf(product),[active,setActive]=useState(0),[view,setView]=useState(false);return <div><div className="detail-image" style={{cursor:'zoom-in'}} onClick={()=>photos.length&&setView(true)}>{photos.length?<img src={photos[active]||photos[0]} alt={product.name}/>:<div className="placeholder large">STIKZO</div>}</div>{photos.length>1&&<div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>{photos.map((url,i)=><button type="button" key={url} aria-label={`Show photo ${i+1}`} onClick={()=>setActive(i)} style={{width:60,height:60,padding:0,overflow:'hidden',borderRadius:8,background:'#fff',border:i===active?'2px solid #FF7900':'1px solid #ddd'}}><img src={url} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}}/></button>)}</div>}{view&&<ImageViewer images={photos} start={active} onClose={n=>{setActive(n);setView(false);}}/>}</div>}
-function QuantityBox({product,onAdd,onBuy,unitTotal,affiliate}){const [qty,setQty]=useState(1);return <div className="quantity-box" style={{padding:'10px 12px',margin:'8px 0'}}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:10}}><div style={{display:'flex',alignItems:'center',gap:10}}><b>Qty</b><div className="qty-control"><button onClick={()=>setQty(Math.max(1,qty-1))}><Minus size={14}/></button>{qty}<button onClick={()=>setQty(Math.min(Number(product.stock)||1,qty+1))}><Plus size={14}/></button></div></div><b>{money(unitTotal(product,qty))}</b></div>{affiliate&&<button type="button" className="btn outline full" style={{marginBottom:8,borderColor:'#FF9500',color:'#FF9500'}} onClick={affiliate.onShare}>Affiliate this product</button>}{affiliate&&affiliate.onDownload&&<button type="button" className="btn outline full" style={{marginBottom:8}} onClick={affiliate.onDownload}>Download product photos</button>}<button className="btn full" disabled={!product.stock} onClick={()=>onBuy(product,qty)}>Buy Now</button><button className="btn outline full" style={{marginTop:8}} disabled={!product.stock} onClick={()=>onAdd(product,qty)}>Add to Cart</button></div>}
+function CollageMaker({product,link,onUse}){
+ const [list,setList]=useState([]),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+ const make=async()=>{
+  setBusy(true);setErr('');
+  try{
+   const imgs=await Promise.all(photosOf(product).map(async u=>{
+    const r=await fetch(u);if(!r.ok)throw new Error();
+    return createImageBitmap(await r.blob());
+   }));
+   if(!imgs.length)throw new Error();
+   // [x,y,width,height]
+   const layouts=[
+    [[0,0,1000,850]],
+    [[0,0,490,850],[510,0,490,850]],
+    [[0,0,1000,520],[0,540,490,310],[510,540,490,310]],
+    [[0,0,490,415],[510,0,490,415],[0,435,490,415],[510,435,490,415]],
+    [[0,0,640,850],[660,0,340,270],[660,290,340,270],[660,580,340,270]]
+   ];
+   const out=[],price=Number(product.price),mrp=Number(product.mrp);
+   for(let n=0;n<10;n++){
+    const dark=n>=5,c=document.createElement('canvas');
+    c.width=1080;c.height=1350;
+    const g=c.getContext('2d');
+    g.fillStyle=dark?'#171717':'#FFF4E3';g.fillRect(0,0,1080,1350);
+    g.textAlign='center';
+    g.fillStyle=dark?'#fff':'#171717';g.font='900 72px sans-serif';g.fillText('STIKZO',540,100);
+    g.font='700 42px sans-serif';g.fillText(product.name,540,165,1000);
+    layouts[n%5].forEach(([x,y,w,h],i)=>{
+     const im=imgs[(i+(dark?1:0))%imgs.length],s=Math.min(w/im.width,h/im.height);
+     g.fillStyle='#fff';g.fillRect(40+x,200+y,w,h);
+     g.drawImage(im,40+x+(w-im.width*s)/2,200+y+(h-im.height*s)/2,im.width*s,im.height*s);
+    });
+    g.fillStyle='#FF9500';g.fillRect(0,1090,1080,260);
+    g.fillStyle='#171717';
+    if(mrp>price){
+     const t=`MRP ${money(mrp)}`;g.font='600 46px sans-serif';g.fillText(t,540,1160);
+     const w=g.measureText(t).width;g.fillRect(540-w/2,1143,w,5);
+    }
+    g.font='900 90px sans-serif';g.fillText(`Offer ${money(price)}`,540,1265);
+    g.font='700 32px sans-serif';g.fillText('Cash on Delivery',540,1320);
+    const blob=await new Promise(res=>c.toBlob(res,'image/jpeg',0.9));
+    const file=new File([blob],`${product.slug}-${n+1}.jpg`,{type:'image/jpeg'});
+    out.push({file,url:URL.createObjectURL(blob)});
+   }
+   setList(out);onUse();
+  }catch{setErr('Collage undaakkan pattiyilla. Photos check cheyyuka.');}
+  setBusy(false);
+ };
+ const share=async o=>{
+  try{await navigator.clipboard.writeText(link);}catch{}
+  if(navigator.canShare?.({files:[o.file]})){try{await navigator.share({files:[o.file],text:link});}catch{}}
+ };
+ return <div style={{margin:'10px 0'}}>
+  <button type="button" className="btn full" onClick={make} disabled={busy}>{busy?'Making…':'Get 10 ready collages'}</button>
+  {err&&<p>{err}</p>}
+  <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:10}}>
+   {list.map(o=><div key={o.url}>
+    <img src={o.url} alt="" style={{width:'100%',borderRadius:8}}/>
+    <button type="button" className="btn outline full" onClick={()=>share(o)}>Share</button>
+    <a className="btn outline full" href={o.url} download={o.file.name}>Save</a>
+   </div>)}
+  </div>
+ </div>;
+}function QuantityBox({product,onAdd,onBuy,unitTotal,affiliate}){const [qty,setQty]=useState(1);return <div className="quantity-box" style={{padding:'10px 12px',margin:'8px 0'}}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:10}}><div style={{display:'flex',alignItems:'center',gap:10}}><b>Qty</b><div className="qty-control"><button onClick={()=>setQty(Math.max(1,qty-1))}><Minus size={14}/></button>{qty}<button onClick={()=>setQty(Math.min(Number(product.stock)||1,qty+1))}><Plus size={14}/></button></div></div><b>{money(unitTotal(product,qty))}</b></div>{affiliate&&<button type="button" className="btn outline full" style={{marginBottom:8,borderColor:'#FF9500',color:'#FF9500'}} onClick={affiliate.onShare}>Affiliate this product</button>}{affiliate&&affiliate.onDownload&&<button type="button" className="btn outline full" style={{marginBottom:8}} onClick={affiliate.onDownload}>Download product photos</button>}<button className="btn full" disabled={!product.stock} onClick={()=>onBuy(product,qty)}>Buy Now</button><button className="btn outline full" style={{marginTop:8}} disabled={!product.stock} onClick={()=>onAdd(product,qty)}>Add to Cart</button></div>}
 function Description({text}){const [open,setOpen]=useState(false);const t=text||'';const clamp={whiteSpace:'pre-line',...(open?{}:{display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'})};return <div><p className="detail-description" style={clamp}>{t}</p>{(t.length>90||t.includes('\n'))&&<button type="button" className="btn" style={{background:'#111',color:'#fff',padding:'6px 14px',marginTop:6}} onClick={()=>setOpen(!open)}>{open?'See less':'See more'}</button>}</div>}
 function Reviews({reviews}){const avg=reviews.length?(reviews.reduce((a,r)=>a+Number(r.rating),0)/reviews.length).toFixed(1):null;return <section className="box" style={{marginTop:20}}><h3>Customer reviews</h3>{avg&&<p><b>{avg} ★</b> · {reviews.length} review{reviews.length>1?'s':''}</p>}{!reviews.length&&<p className="muted">No reviews yet.</p>}{reviews.map(r=><div key={r.id} style={{borderTop:'1px solid #eee',padding:'10px 0'}}><b>{r.reviewer_name}</b><div style={{color:'#FF7900'}}>{'★'.repeat(r.rating)}{'☆'.repeat(5-r.rating)}</div>{r.comment&&<p style={{margin:'4px 0 0'}}>{r.comment}</p>}</div>)}</section>}
 function CopyBtn({text,all}){const [done,setDone]=useState(false);const go=async()=>{try{await navigator.clipboard.writeText(text);}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');}catch{}t.remove();}setDone(true);setTimeout(()=>setDone(false),1500);};return <button type="button" onClick={go} style={{marginLeft:8,padding:'2px 8px',fontSize:12,border:'1px solid #bbb',borderRadius:6,background:done?'#e8f7e8':'#fff',color:'#111',cursor:'pointer'}}>{done?'Copied ✓':(all?'Copy all':'Copy')}</button>}
