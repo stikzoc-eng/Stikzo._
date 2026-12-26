@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
-import { Search, ShoppingCart, Menu, X, ArrowRight, Star, Package, LayoutDashboard, Boxes, ClipboardList, Users, Settings, LogOut, Copy, Share2, Plus, Minus, Trash2, ChevronRight, ShieldCheck, Truck, CheckCircle2, Film, Bookmark, Download, Volume2, VolumeX, Home, PlaySquare, LayoutGrid, Flame, Instagram, Facebook, Youtube, User, Sparkles, Info, Megaphone } from 'lucide-react';
+import { Search, ShoppingCart, Menu, X, ArrowRight, Star, Package, LayoutDashboard, Boxes, ClipboardList, Users, Settings, LogOut, Copy, Share2, Plus, Minus, Trash2, ChevronRight, ShieldCheck, Truck, CheckCircle2, Film, Bookmark, Download, Volume2, VolumeX, Home, PlaySquare, LayoutGrid, Flame, Instagram, Facebook, Youtube, User, Sparkles, Info, Megaphone, Shirt, Footprints, Utensils, CookingPot, Zap, Plug, Headphones, Watch, Lamp, Smartphone } from 'lucide-react';
 import './style.css';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -53,9 +53,9 @@ function App(){
    setLoading(false);
  };
  useEffect(()=>{try{const ref=new URLSearchParams(location.search).get('ref');if(ref&&/^[A-Za-z0-9]{4,16}$/.test(ref))localStorage.setItem('stikzo-ref',JSON.stringify({code:ref.toUpperCase(),t:Date.now()}));}catch{}},[]);
- useEffect(()=>{loadProducts(); if(supabase){supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthReady(true);}); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>subscription.unsubscribe();}},[]);
+ useEffect(()=>{loadProducts(); if(supabase){supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthReady(true);}); const {data:{subscription}}=supabase.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY')setRecovery(true);setSession(s);});return()=>subscription.unsubscribe();}},[]);
  useEffect(()=>{localStorage.setItem('stikzo-cart',JSON.stringify(cart));},[cart]);
- const [gateEmail,setGateEmail]=useState(''),[gatePass,setGatePass]=useState(''),[gateStep,setGateStep]=useState('email'),[gateBusy,setGateBusy]=useState(false),[gateMsg,setGateMsg]=useState('');
+ const [gateEmail,setGateEmail]=useState(''),[gatePass,setGatePass]=useState(''),[gateStep,setGateStep]=useState('email'),[gateBusy,setGateBusy]=useState(false),[gateMsg,setGateMsg]=useState(''),[recovery,setRecovery]=useState(()=>/type=recovery/.test(location.hash)),[newPass,setNewPass]=useState(''),[recBusy,setRecBusy]=useState(false);
  const productsRef=useRef(products);productsRef.current=products;
  useEffect(()=>{
    const slugNow=selected?.slug||(page==='orderdetail'?viewOrder:'')||'';const key=`${page}|${slugNow}|${category}`;
@@ -77,6 +77,23 @@ function App(){
    window.addEventListener('popstate',on);return()=>window.removeEventListener('popstate',on);
  },[]);
  useEffect(()=>{let t;const on=()=>{clearTimeout(t);t=setTimeout(()=>{const s=history.state;if(s&&s.k)history.replaceState({...s,y:window.scrollY},'');},120)};window.addEventListener('scroll',on,{passive:true});return()=>{window.removeEventListener('scroll',on);clearTimeout(t);};},[]);
+ const forgotPass=async()=>{
+   if(gateBusy)return;setGateBusy(true);setGateMsg('');
+   try{const {error}=await supabase.auth.resetPasswordForEmail(gateEmail,{redirectTo:location.origin});
+     setGateMsg(error?(/rate|limit/i.test(error.message)?'Too many tries. Please wait a little and try again.':error.message):`Reset link sent to ${gateEmail}. Open that mail on this phone and tap the link.`);
+   }catch{setGateMsg('Could not send the reset mail. Try again.');}
+   setGateBusy(false);
+ };
+ const saveNewPass=async e=>{
+   e.preventDefault();if(recBusy)return;
+   if(!/^\d{6}$/.test(newPass)){setGateMsg('Enter exactly 6 digits');return;}
+   setRecBusy(true);setGateMsg('');
+   const {error}=await supabase.auth.updateUser({password:newPass+'@Stikzo'});
+   setRecBusy(false);
+   if(error){setGateMsg(error.message);return;}
+   try{history.replaceState(null,'',location.pathname);}catch{}
+   setNewPass('');setRecovery(false);setGateMsg('');show('Password changed. You are logged in.');
+ };
  const gateNext=e=>{e.preventDefault();const em=gateEmail.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){setGateMsg('Enter a valid Gmail address');return;}setGateEmail(em);setGateMsg('');setGatePass('');setGateStep('pass');};
  const gateSubmit=async e=>{
    e.preventDefault();if(gateBusy)return;
@@ -370,13 +387,26 @@ function App(){
  const mItem={display:'flex',alignItems:'center',gap:12,width:'100%',textAlign:'left',padding:'12px 14px',background:'none',border:'none',borderBottom:'1px solid #2a2a2a',color:'#fff',fontSize:16,cursor:'pointer'};
  const mic=(I,filled=true)=><I size={22} color={filled?'#111':'#FF9500'} fill={filled?'#FF9500':'none'}/>;
  const navItem=(label,Icon,pg,onClick)=>{const on=page===pg;return <button key={label} onClick={onClick} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:3,background:'none',border:'none',padding:'6px 2px',color:on?'#FF9500':'#fff',fontSize:12,fontWeight:on?700:500,whiteSpace:'nowrap',cursor:'pointer'}}><Icon size={24} color="#171717" fill="#FF9500" strokeWidth={2}/>{label}</button>};
+ if(supabase&&recovery){
+   const wrap={minHeight:'100vh',background:'#171717',display:'flex',alignItems:'center',justifyContent:'center',padding:20,fontFamily:"'DM Sans',sans-serif",position:'relative',overflow:'hidden'};
+   const field={width:'100%',padding:'14px 16px',fontSize:16,borderRadius:12,border:'2px solid #FF9500',background:'#fff',color:'#171717',boxSizing:'border-box',marginBottom:12};
+   return <div style={wrap}><GateBg/><form onSubmit={saveNewPass} style={{width:'100%',maxWidth:380,textAlign:'center',color:'#fff',position:'relative',zIndex:1}}>
+     <h1 style={{margin:'0 0 6px',fontSize:28}}>STIK<span style={{color:'#FF9500'}}>ZO</span></h1>
+     <p style={{color:'#ddd',margin:'0 0 20px'}}>Set a new 6-digit password</p>
+     {!authReady||!session?<p style={{color:'#bbb'}}>Checking your reset link…</p>:<>
+      <input type="password" inputMode="numeric" autoFocus required maxLength={6} placeholder="New 6-digit password" value={newPass} onChange={e=>setNewPass(e.target.value.replace(/\D/g,''))} style={field}/>
+      <button style={{width:'100%',padding:14,fontSize:16,fontWeight:800,borderRadius:12,border:0,background:'#FF9500',color:'#171717',cursor:'pointer'}} disabled={recBusy}>{recBusy?'Please wait…':'Save password'}</button></>}
+     {gateMsg&&<p style={{color:'#ff9e80',marginTop:14}}>{gateMsg}</p>}
+     <button type="button" onClick={()=>{setRecovery(false);try{history.replaceState(null,'',location.pathname);}catch{}}} style={{background:'none',border:0,color:'#bbb',marginTop:16,cursor:'pointer'}}>Cancel</button>
+   </form></div>;
+ }
  if(supabase&&!session){
-   const wrap={minHeight:'100vh',background:'#171717',display:'flex',alignItems:'center',justifyContent:'center',padding:20,fontFamily:"'DM Sans',sans-serif"};
+   const wrap={minHeight:'100vh',background:'#171717',display:'flex',alignItems:'center',justifyContent:'center',padding:20,fontFamily:"'DM Sans',sans-serif",position:'relative',overflow:'hidden'};
    const field={width:'100%',padding:'14px 16px',fontSize:16,borderRadius:12,border:'2px solid #FF9500',background:'#fff',color:'#171717',boxSizing:'border-box',marginBottom:12};
    const goBtn={width:'100%',padding:14,fontSize:16,fontWeight:800,borderRadius:12,border:0,background:'#FF9500',color:'#171717',cursor:'pointer'};
    const logoImg=<div style={{background:'#fff',borderRadius:20,padding:'10px 16px',display:'inline-block',marginBottom:18}}><img src="/stikzo-logo.jpg" alt="STIKZO" style={{width:150,display:'block'}}/></div>;
-   if(!authReady)return <div style={{...wrap,textAlign:'center'}}>{logoImg}</div>;
-   return <div style={wrap}><form onSubmit={gateStep==='email'?gateNext:gateSubmit} style={{width:'100%',maxWidth:380,textAlign:'center',color:'#fff'}}>
+   if(!authReady)return <div style={{...wrap,textAlign:'center'}}><GateBg/><div style={{position:'relative'}}>{logoImg}</div></div>;
+   return <div style={wrap}><GateBg/><form onSubmit={gateStep==='email'?gateNext:gateSubmit} style={{width:'100%',maxWidth:380,textAlign:'center',color:'#fff',position:'relative',zIndex:1}}>
      {logoImg}
      <h1 style={{margin:'0 0 4px',fontSize:28}}>STIK<span style={{color:'#FF9500'}}>ZO</span> Login</h1>
      <p style={{color:'#bbb',margin:'0 0 24px',fontSize:13,letterSpacing:1}}>SMART SHOPPING. BEST DEALS.</p>
@@ -390,6 +420,7 @@ function App(){
        <input type="password" inputMode="numeric" autoFocus autoComplete="current-password" required placeholder="••••••" value={gatePass} onChange={e=>setGatePass(e.target.value)} style={field}/>
        <p style={{color:'#aaa',fontSize:12,margin:'0 0 14px',textAlign:'left'}}>New here? Choose any 6 digits. Your account is created and you stay logged in on this phone.</p>
        <button style={goBtn} disabled={gateBusy}>{gateBusy?'Please wait…':'Login'}</button>
+       <button type="button" onClick={forgotPass} disabled={gateBusy} style={{background:'none',border:0,color:'#FF9500',fontWeight:700,cursor:'pointer',marginTop:14,fontSize:14}}>Forgot password?</button>
      </>}
      {gateMsg&&<p style={{color:'#ff9e80',marginTop:14}}>{gateMsg}</p>}
    </form></div>;
@@ -460,29 +491,29 @@ function App(){
   <p><b>10. Changes.</b> STIKZO may update these terms or the commission at any time. If you continue to promote STIKZO products, you accept the updated terms.</p>
   <p><b>By tapping “Join now”, you confirm that you have read and agree to these Terms &amp; Conditions.</b></p>
  </div><button className="btn full" style={{marginTop:12,background:termsOk?'#FF9500':'#ccc',color:'#fff',border:'none'}} disabled={!termsOk} onClick={()=>goPage('aff-form')}>Join now</button>{!termsOk&&<small className="muted">Scroll to the end of the terms to enable “Join now”.</small>}</div>}
- {page==='aff-form'&&<form className="box" onSubmit={saveAffiliateForm}><h2 style={{marginTop:0}}>Affiliate details</h2><div className="form-grid">
-  <label>First name<input required value={affForm.first_name} onChange={e=>setAffForm({...affForm,first_name:e.target.value})}/></label>
+ {page==='aff-form'&&<form className="box pf" onSubmit={saveAffiliateForm}><style>{AFFCSS}</style><div className="pf-hero"><img src={logo} alt="" onError={e=>e.currentTarget.style.display='none'}/><div><b>STIK<span>ZO</span></b><small>Affiliate Partner Program</small></div></div><div className="pf-body"><h2>Affiliate details</h2><p className="pf-sub">Tell us about yourself to join the STIKZO Affiliate Program.</p><div className="form-grid">
+  <label className="full">First name<input required value={affForm.first_name} onChange={e=>setAffForm({...affForm,first_name:e.target.value})}/></label>
   <label>Age<input required type="number" min="18" max="100" value={affForm.age} onChange={e=>setAffForm({...affForm,age:e.target.value})}/></label>
   <label>Gender<select required value={affForm.gender} onChange={e=>setAffForm({...affForm,gender:e.target.value})}><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></label>
-  <label>Qualification<select required value={affForm.qualification} onChange={e=>setAffForm({...affForm,qualification:e.target.value})}><option value="">Select</option><option>10th</option><option>12th</option><option>Diploma</option><option>Degree</option><option>Post Graduate</option><option>Other</option></select></label>
-  <label>Gmail ID<input readOnly value={session?.user?.email||''}/></label>
+  <label className="full">Qualification<select required value={affForm.qualification} onChange={e=>setAffForm({...affForm,qualification:e.target.value})}><option value="">Select</option><option>10th</option><option>12th</option><option>Diploma</option><option>Degree</option><option>Post Graduate</option><option>Other</option></select></label>
+  <label className="full">Gmail ID<input readOnly value={session?.user?.email||''}/></label>
   <label>State<input required value={affForm.state} onChange={e=>setAffForm({...affForm,state:e.target.value})}/></label>
   <label>District<input required value={affForm.district} onChange={e=>setAffForm({...affForm,district:e.target.value})}/></label>
   <label>City<input required value={affForm.city} onChange={e=>setAffForm({...affForm,city:e.target.value})}/></label>
-  <label>Which languages do you know? (for example: Malayalam, English, Hindi)<input required value={affForm.languages} onChange={e=>setAffForm({...affForm,languages:e.target.value})}/></label>
+  <label className="full">Which languages do you know? (for example: Malayalam, English, Hindi)<input required value={affForm.languages} onChange={e=>setAffForm({...affForm,languages:e.target.value})}/></label>
   <label>Date of birth<input required type="date" value={affForm.dob} onChange={e=>setAffForm({...affForm,dob:e.target.value})}/></label>
-  <label>Phone number<input required inputMode="numeric" maxLength={10} value={affForm.phone} onChange={e=>setAffForm({...affForm,phone:e.target.value.replace(/\D/g,'')})}/></label>
+  <label className="full">Phone number<input required inputMode="numeric" maxLength={10} value={affForm.phone} onChange={e=>setAffForm({...affForm,phone:e.target.value.replace(/\D/g,'')})}/></label>
  </div>
- <p style={{margin:'14px 0 6px'}}><b>On which platforms do you want to do affiliate marketing? (You can select all)</b></p>
- <div style={{display:'flex',flexWrap:'wrap',gap:8}}>{[['Instagram',Instagram],['YouTube',Youtube],['Facebook',Facebook],['WhatsApp',Share2]].map(([n,I])=>{const on=affForm.platforms.includes(n);return <button type="button" key={n} onClick={()=>togglePlatform(n)} style={{display:'flex',alignItems:'center',gap:6,padding:'8px 14px',borderRadius:20,border:'2px solid #FF9500',background:on?'#FF9500':'#fff',color:on?'#fff':'#111',fontWeight:700,cursor:'pointer'}}><I size={16}/>{n}{on?' ✓':''}</button>})}</div>
- <p style={{margin:'16px 0 6px'}}><b>Are all the details you entered correct?</b></p>
- <div style={{display:'flex',gap:20}}><label style={{display:'flex',alignItems:'center',gap:6}}><input type="radio" name="correct" checked={affForm.correct==='yes'} onChange={()=>setAffForm({...affForm,correct:'yes'})} style={{width:'auto'}}/> Yes</label><label style={{display:'flex',alignItems:'center',gap:6}}><input type="radio" name="correct" checked={affForm.correct==='no'} onChange={()=>setAffForm({...affForm,correct:'no'})} style={{width:'auto'}}/> No</label></div>
+ <p className="pf-q">On which platforms do you want to do affiliate marketing? (You can select all)</p>
+ <div className="pf-chips">{[['Instagram',Instagram],['YouTube',Youtube],['Facebook',Facebook],['WhatsApp',Share2]].map(([n,I])=>{const on=affForm.platforms.includes(n);return <button type="button" key={n} className={'pf-chip'+(on?' on':'')} onClick={()=>togglePlatform(n)}><I size={16}/>{n}{on?' ✓':''}</button>})}</div>
+ <p className="pf-q">Are all the details you entered correct?</p>
+ <div style={{display:'flex',gap:12}}><button type="button" className={'pf-chip'+(affForm.correct==='yes'?' on':'')} onClick={()=>setAffForm({...affForm,correct:'yes'})}>Yes</button><button type="button" className={'pf-chip'+(affForm.correct==='no'?' on':'')} onClick={()=>setAffForm({...affForm,correct:'no'})}>No</button></div>
  {affForm.correct==='no'&&<p style={{color:'#b00020',margin:'6px 0 0'}}>Please correct your details above, then select “Yes”.</p>}
- <button className="btn full" style={{marginTop:16,background:'#FF9500',color:'#fff',border:'none'}} disabled={affBusy}>{affBusy?'Saving…':'Save'}</button></form>}
- {page==='aff-payout'&&<form className="box" onSubmit={savePayout}><h2 style={{marginTop:0}}>Payment details</h2><p><b>How would you like to receive your affiliate earnings?</b></p><div style={{display:'flex',gap:10,marginBottom:12}}>{[['gpay','GPay'],['bank','Bank account']].map(([k,l])=><button type="button" key={k} onClick={()=>setAffPay({...affPay,method:k})} style={{flex:1,padding:'12px 8px',borderRadius:12,border:'2px solid #FF9500',background:affPay.method===k?'#FF9500':'#fff',color:affPay.method===k?'#fff':'#111',fontWeight:700,cursor:'pointer'}}>{l}</button>)}</div>
- {affPay.method==='gpay'&&<div className="form-grid"><label>What is your GPay number?<input required inputMode="numeric" maxLength={10} value={affPay.gpay_number} onChange={e=>setAffPay({...affPay,gpay_number:e.target.value.replace(/\D/g,'')})}/></label><label>What is the name of the person who uses this GPay?<input required value={affPay.gpay_name} onChange={e=>setAffPay({...affPay,gpay_name:e.target.value})}/></label></div>}
- {affPay.method==='bank'&&<div className="form-grid"><label>What is the name of your bank?<input required value={affPay.bank_name} onChange={e=>setAffPay({...affPay,bank_name:e.target.value})}/></label><label>What is the name of the person who uses this bank account?<input required value={affPay.bank_holder} onChange={e=>setAffPay({...affPay,bank_holder:e.target.value})}/></label><label>What is your account number?<input required inputMode="numeric" maxLength={18} value={affPay.bank_account} onChange={e=>setAffPay({...affPay,bank_account:e.target.value.replace(/\D/g,'')})}/></label><label>What is your IFSC code?<input required maxLength={11} value={affPay.bank_ifsc} onChange={e=>setAffPay({...affPay,bank_ifsc:e.target.value.toUpperCase()})}/></label></div>}
- <button className="btn full" style={{marginTop:16,background:'#FF9500',color:'#fff',border:'none'}} disabled={affBusy||!affPay.method}>{affBusy?'Saving…':'Save'}</button></form>}
+ <button className="pf-save" disabled={affBusy}>{affBusy?'Saving…':'Save & continue'}</button></div></form>}
+ {page==='aff-payout'&&<form className="box pf" onSubmit={savePayout}><style>{AFFCSS}</style><div className="pf-hero"><img src={logo} alt="" onError={e=>e.currentTarget.style.display='none'}/><div><b>STIK<span>ZO</span></b><small>Affiliate Partner Program</small></div></div><div className="pf-body"><h2>Payment details</h2><p className="pf-sub">How would you like to receive your affiliate earnings?</p><div style={{display:'flex',gap:10,marginBottom:16}}>{[['gpay','GPay'],['bank','Bank account']].map(([k,l])=><button type="button" key={k} className={'pf-chip'+(affPay.method===k?' on':'')} style={{flex:1,justifyContent:'center'}} onClick={()=>setAffPay({...affPay,method:k})}>{l}</button>)}</div>
+ {affPay.method==='gpay'&&<div className="form-grid"><label className="full">What is your GPay number?<input required inputMode="numeric" maxLength={10} value={affPay.gpay_number} onChange={e=>setAffPay({...affPay,gpay_number:e.target.value.replace(/\D/g,'')})}/></label><label className="full">What is the name of the person who uses this GPay?<input required value={affPay.gpay_name} onChange={e=>setAffPay({...affPay,gpay_name:e.target.value})}/></label></div>}
+ {affPay.method==='bank'&&<div className="form-grid"><label className="full">What is the name of your bank?<input required value={affPay.bank_name} onChange={e=>setAffPay({...affPay,bank_name:e.target.value})}/></label><label className="full">What is the name of the person who uses this bank account?<input required value={affPay.bank_holder} onChange={e=>setAffPay({...affPay,bank_holder:e.target.value})}/></label><label className="full">What is your account number?<input required inputMode="numeric" maxLength={18} value={affPay.bank_account} onChange={e=>setAffPay({...affPay,bank_account:e.target.value.replace(/\D/g,'')})}/></label><label className="full">What is your IFSC code?<input required maxLength={11} value={affPay.bank_ifsc} onChange={e=>setAffPay({...affPay,bank_ifsc:e.target.value.toUpperCase()})}/></label></div>}
+ <button className="pf-save" disabled={affBusy||!affPay.method}>{affBusy?'Saving…':'Save'}</button></div></form>}
  {page==='product'&&selected&&<><div className="crumb" onClick={()=>setPage('home')}>Home / {selected.category} / {selected.name}</div><div className="product-detail"><Gallery key={selected.id} product={selected}/><div className="detail-copy"><p className="eyebrow" style={{margin:'6px 0 2px'}}>{selected.category}</p><h1 style={{fontSize:22,lineHeight:1.25,margin:'2px 0 6px'}}>{selected.name}</h1><div style={{display:'flex',alignItems:'baseline',gap:12,flexWrap:'wrap'}}><div className="price big" style={{margin:0}}>{money(selected.price)} <del>{Number(selected.mrp)>Number(selected.price)?money(selected.mrp):''}</del></div>{isAffiliate?(Number(selected.affiliate_commission)>0&&<p className="save" style={{margin:0,color:'#FF7900',fontWeight:700}}>Earn {money(selected.affiliate_commission)} per sale</p>):<p className="save" style={{margin:0}}>You save {money(Math.max(0,selected.mrp-selected.price))}</p>}</div><p className={selected.stock<=5?'stock low':'stock'} style={{margin:'4px 0'}}>{selected.stock>0?`Only ${selected.stock} left in stock`:'Out of stock'}</p><QuantityBox key={selected.id} product={selected} onAdd={add} onBuy={(p,q)=>{add(p,q);setPage('cart')}} unitTotal={unitTotal} affiliate={isAffiliate?{onShare:()=>shareAffiliate(selected)}:null}/><Description key={selected.id} text={selected.description}/><h3>Specifications</h3><div className="specs">{Object.entries(selected.specifications||{}).map(([k,v])=><div><b>{k}</b><span>{v}</span></div>)}</div><div className="share-row"><button className="btn outline" onClick={()=>copyLink(selected)}><Copy size={15}/> Copy product link</button><button className="btn outline" onClick={()=>shareLink(selected)}><Share2 size={15}/> Share</button></div></div></div><Reviews reviews={reviews}/>{(()=>{const others=products.filter(p=>p.id!==selected.id);const list=[...others.filter(p=>p.category===selected.category),...others.filter(p=>p.category!==selected.category)].slice(0,8);return list.length?<section style={{marginTop:24}}><div className="section-head"><div><p className="eyebrow">YOU MAY ALSO LIKE</p><h2>Similar products</h2></div></div><div className="products-grid">{list.map(p=><ProductCard key={p.id} p={p}/>)}</div></section>:null})()}</>}
  {page==='cart'&&<><div className="section-head"><div><p className="eyebrow">YOUR BAG</p><h2>Shopping cart</h2></div></div>{!cart.length?<div className="empty">Your cart is empty. <button className="text-link" onClick={()=>setPage('home')}>Continue shopping</button></div>:<div className="cart-layout"><div className="box">{cart.map(p=><div className="cart-line"><div className="cart-thumb">{p.image_url?<img src={p.image_url}/>:<span>STZ</span>}</div><div className="cart-product"><b>{p.name}</b><small>{money(unitTotal(p,p.qty))} for {p.qty}</small><div className="qty-control"><button onClick={()=>changeQty(p.id,-1)}><Minus size={14}/></button>{p.qty}<button onClick={()=>changeQty(p.id,1)}><Plus size={14}/></button></div></div><button className="icon-button" onClick={()=>setCart(c=>c.filter(x=>x.id!==p.id))}><Trash2 size={17}/></button></div>)}</div><div className="box summary"><h3>Order summary</h3><div className="ln"><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="ln"><span>Delivery</span><b>Calculated at checkout</b></div><div className="ln total"><span>Estimated total</span><b>{money(subtotal)}</b></div><button className="btn full" onClick={()=>setCheckout(true)}>Proceed to checkout</button><p className="muted">Cash on Delivery only</p></div></div>}</>}
  {page==='order'&&orderDone&&<div className="box order-view"><div className="success-icon"><CheckCircle2/></div><p className="eyebrow">ORDER DETAILS</p><h1>{orderDone.order_code||orderDone.id}</h1><p>Your COD order has been received.</p><div className="ln"><span>Status</span><b className="status">{orderDone.status||'Pending'}</b></div><div className="ln"><span>Total</span><b>{money(orderDone.total)}</b></div><button className="btn" onClick={()=>setPage('home')}>Continue shopping</button></div>}
@@ -515,7 +546,7 @@ function App(){
   <button style={mItem} onClick={()=>{setPage('cart');setDrawer(false)}}>{mic(ShoppingCart)}Cart ({cartCount})</button>
   {isAffiliate&&<button style={mItem} onClick={()=>goPage('affdash')}>{mic(Megaphone)}Affiliate dashboard</button>}
   <button style={mItem} onClick={()=>goPage('about')}>{mic(Info)}About us</button>
-  <button style={{...mItem,background:'#FF9500',color:'#fff',borderRadius:12,fontWeight:700,margin:'10px 0',borderBottom:'none'}} onClick={()=>goPage('partner')}>{mic(Megaphone)}{isAffiliate?'STIKZO Affiliate Partner ✓':'Become a STIKZO Affiliate Partner'}</button>
+  <button style={mItem} onClick={()=>goPage('partner')}>{mic(Megaphone)}{isAffiliate?'STIKZO Affiliate Partner ✓':'Become a STIKZO Affiliate Partner'}</button>
   {!standalone&&<button style={mItem} onClick={installApp}>{mic(Download,false)}Install app</button>}
   <button style={mItem} onClick={goAdmin}>{mic(ShieldCheck)}Owner login</button>
   {session&&<button style={mItem} onClick={()=>{setDrawer(false);signOut();}}>{mic(LogOut,false)}Logout</button>}
@@ -587,6 +618,33 @@ function Reviews({reviews}){const avg=reviews.length?(reviews.reduce((a,r)=>a+Nu
 function CopyBtn({text,all}){const [done,setDone]=useState(false);const go=async()=>{try{await navigator.clipboard.writeText(text);}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');}catch{}t.remove();}setDone(true);setTimeout(()=>setDone(false),1500);};return <button type="button" onClick={go} style={{marginLeft:8,padding:'2px 8px',fontSize:12,border:'1px solid #bbb',borderRadius:6,background:done?'#e8f7e8':'#fff',color:'#111',cursor:'pointer'}}>{done?'Copied ✓':(all?'Copy all':'Copy')}</button>}
 function Stat({label,value}){return <div className="stat"><small>{label}</small><b>{value}</b></div>}
 function TrackingEditor({o,onSave}){const [c,setC]=useState(o.courier||''),[t,setT]=useState(o.tracking_id||''),[u,setU]=useState(o.tracking_url||''),[d,setD]=useState(o.expected_delivery||'');return <div style={{marginTop:8,display:'grid',gap:4,minWidth:170}}><input placeholder="Courier name" value={c} onChange={e=>setC(e.target.value)}/><input placeholder="Tracking ID" value={t} onChange={e=>setT(e.target.value)}/><input placeholder="Tracking link (https://...)" value={u} onChange={e=>setU(e.target.value)}/><label style={{fontSize:12,fontWeight:700}}>Expected delivery date</label><input type="date" value={d} onChange={e=>setD(e.target.value)}/><button type="button" className="btn outline" onClick={()=>onSave(o.id,{courier:c.trim(),tracking_id:t.trim(),tracking_url:u.trim(),expected_delivery:d||null})}>Save tracking &amp; delivery date</button></div>}
+const AFFCSS=`
+.pf{max-width:560px;margin:0 auto;padding:0!important;overflow:hidden;border-radius:22px!important;box-shadow:0 10px 30px rgba(0,0,0,.12);border:0!important;background:#fff}
+.pf-hero{background:#171717;color:#fff;padding:22px 20px;display:flex;align-items:center;gap:14px}
+.pf-hero img{width:58px;height:52px;object-fit:contain;background:#fff;border-radius:12px;padding:4px}
+.pf-hero b{font-size:26px;font-weight:900;letter-spacing:-1px;display:block;line-height:1}.pf-hero b span{color:#FF9500}
+.pf-hero small{color:#FF9500;font-weight:700;letter-spacing:1.2px;font-size:11px;text-transform:uppercase}
+.pf-body{padding:20px}
+.pf h2{margin:0 0 4px;font-size:22px}.pf .pf-sub{margin:0 0 18px;color:#777;font-size:14px}
+.pf .form-grid{display:grid!important;grid-template-columns:1fr 1fr;gap:14px}
+.pf label{display:flex!important;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#333;min-width:0}
+.pf label.full{grid-column:1/-1}
+.pf input:not([type=radio]),.pf select{width:100%!important;box-sizing:border-box;padding:13px 14px;font-size:16px;border:1.5px solid #e2e2e2;border-radius:12px;background:#fafafa;color:#171717;font-family:inherit;outline:none}
+.pf input:focus,.pf select:focus{border-color:#FF9500;background:#fff;box-shadow:0 0 0 3px rgba(255,149,0,.18)}
+.pf input[readonly]{background:#f0f0f0;color:#666}
+.pf .pf-q{margin:20px 0 8px;font-weight:800;font-size:15px}
+.pf .pf-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pf .pf-chip{display:flex;align-items:center;gap:6px;padding:10px 16px;border-radius:999px;border:2px solid #FF9500;background:#fff;color:#171717;font-weight:700;cursor:pointer;font-family:inherit;font-size:14px}
+.pf .pf-chip.on{background:#FF9500;color:#171717}
+.pf .pf-save{width:100%;margin-top:22px;padding:16px;border:0;border-radius:14px;background:#171717;color:#FF9500;font-size:17px;font-weight:900;letter-spacing:.3px;cursor:pointer;font-family:inherit}
+.pf .pf-save:disabled{opacity:.6}
+@media(max-width:380px){.pf .form-grid{grid-template-columns:1fr}}
+`;
+const GateBg=()=>{const I=[Shirt,Footprints,Utensils,Zap,CookingPot,Headphones,Plug,Watch,Lamp,Smartphone,Shirt,Footprints,Utensils,Zap,Headphones,CookingPot];
+ return <div aria-hidden="true" style={{position:'absolute',inset:0,overflow:'hidden',pointerEvents:'none'}}>
+  <style>{`@keyframes stzfly{from{transform:translateX(-90px) rotate(-8deg)}to{transform:translateX(calc(100vw + 90px)) rotate(10deg)}}@media(prefers-reduced-motion:reduce){.stzf{animation:none!important}}`}</style>
+  {I.map((C,n)=><span key={n} className="stzf" style={{position:'absolute',left:0,top:`${3+(n*6.1)%92}%`,color:n%3===0?'#FF9500':'#ffffff',opacity:n%3===0?.32:.14,animation:`stzfly ${16+(n*7)%13}s linear infinite`,animationDelay:`-${(n*5.3)%20}s`}}><C size={28+(n*9)%26} strokeWidth={1.6}/></span>)}
+ </div>;};
 const catKey=c=>String(c||'').trim().replace(/\s+/g,' ').toLowerCase();
 const imgOf=p=>(p&&(p.image_url||(Array.isArray(p.images)&&p.images[0])))||'';
 const addrOf=a=>{if(!a||typeof a!=='object')return '';return [a.house_name,a.street,a.city,a.district,a.state,a.pincode].filter(Boolean).join(', ');};
