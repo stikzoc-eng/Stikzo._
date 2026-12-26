@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
-import { Search, ShoppingCart, Menu, X, ArrowRight, Star, Package, LayoutDashboard, Boxes, ClipboardList, Users, Settings, LogOut, Copy, Share2, Plus, Minus, Trash2, ChevronRight, ShieldCheck, Truck, CheckCircle2, Film, Bookmark, Download, Volume2, VolumeX, Home, PlaySquare, LayoutGrid, Flame, Instagram, Facebook, Youtube, User, Sparkles, Info, Megaphone, Shirt, Footprints, Utensils, CookingPot, Zap, Plug, Headphones, Watch, Lamp, Smartphone } from 'lucide-react';
+import { Search, ShoppingCart, Menu, X, ArrowRight, Star, Package, LayoutDashboard, Boxes, ClipboardList, Users, Settings, LogOut, Copy, Share2, Plus, Minus, Trash2, ChevronRight, ShieldCheck, Truck, CheckCircle2, Film, Bookmark, Download, Volume2, VolumeX, Home, PlaySquare, LayoutGrid, Flame, Instagram, Facebook, Youtube, User, Sparkles, Info, Megaphone, Shirt, Footprints, Utensils, CookingPot, Zap, Plug, Headphones, Watch, Lamp, Smartphone, Glasses, Gem, ShoppingBag, CupSoda, Coffee, Tag } from 'lucide-react';
 import './style.css';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -55,7 +55,7 @@ function App(){
  useEffect(()=>{try{const ref=new URLSearchParams(location.search).get('ref');if(ref&&/^[A-Za-z0-9]{4,16}$/.test(ref))localStorage.setItem('stikzo-ref',JSON.stringify({code:ref.toUpperCase(),t:Date.now()}));}catch{}},[]);
  useEffect(()=>{loadProducts(); if(supabase){supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthReady(true);}); const {data:{subscription}}=supabase.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY')setRecovery(true);setSession(s);});return()=>subscription.unsubscribe();}},[]);
  useEffect(()=>{localStorage.setItem('stikzo-cart',JSON.stringify(cart));},[cart]);
- const [gateEmail,setGateEmail]=useState(''),[gatePass,setGatePass]=useState(''),[gateStep,setGateStep]=useState('email'),[gateBusy,setGateBusy]=useState(false),[gateMsg,setGateMsg]=useState(''),[recovery,setRecovery]=useState(()=>/type=recovery/.test(location.hash)),[newPass,setNewPass]=useState(''),[recBusy,setRecBusy]=useState(false);
+ const [gateEmail,setGateEmail]=useState(''),[gatePass,setGatePass]=useState(''),[gateStep,setGateStep]=useState('email'),[gateBusy,setGateBusy]=useState(false),[gateMsg,setGateMsg]=useState(''),[recovery,setRecovery]=useState(()=>/type=recovery/.test(location.hash)),[newPass,setNewPass]=useState(''),[recBusy,setRecBusy]=useState(false),[newPass2,setNewPass2]=useState('');
  const productsRef=useRef(products);productsRef.current=products;
  useEffect(()=>{
    const slugNow=selected?.slug||(page==='orderdetail'?viewOrder:'')||'';const key=`${page}|${slugNow}|${category}`;
@@ -77,22 +77,26 @@ function App(){
    window.addEventListener('popstate',on);return()=>window.removeEventListener('popstate',on);
  },[]);
  useEffect(()=>{let t;const on=()=>{clearTimeout(t);t=setTimeout(()=>{const s=history.state;if(s&&s.k)history.replaceState({...s,y:window.scrollY},'');},120)};window.addEventListener('scroll',on,{passive:true});return()=>{window.removeEventListener('scroll',on);clearTimeout(t);};},[]);
- const forgotPass=async()=>{
-   if(gateBusy)return;setGateBusy(true);setGateMsg('');
-   try{const {error}=await supabase.auth.resetPasswordForEmail(gateEmail,{redirectTo:location.origin});
-     setGateMsg(error?(/rate|limit/i.test(error.message)?'Too many tries. Please wait a little and try again.':error.message):`Reset link sent to ${gateEmail}. Open that mail on this phone and tap the link.`);
+ const sendReset=async e=>{
+   e.preventDefault();if(gateBusy)return;
+   const em=gateEmail.trim().toLowerCase();
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){setGateMsg('Enter a valid Gmail address');return;}
+   setGateEmail(em);setGateBusy(true);setGateMsg('');
+   try{const {error}=await supabase.auth.resetPasswordForEmail(em,{redirectTo:location.origin});
+     setGateMsg(error?(/rate|limit/i.test(error.message)?'Too many tries. Please wait a little and try again.':error.message):`Reset link sent to ${em}. Open that mail on this phone and tap the link.`);
    }catch{setGateMsg('Could not send the reset mail. Try again.');}
    setGateBusy(false);
  };
  const saveNewPass=async e=>{
    e.preventDefault();if(recBusy)return;
    if(!/^\d{6}$/.test(newPass)){setGateMsg('Enter exactly 6 digits');return;}
+   if(newPass!==newPass2){setGateMsg('The two passwords do not match');return;}
    setRecBusy(true);setGateMsg('');
    const {error}=await supabase.auth.updateUser({password:newPass+'@Stikzo'});
    setRecBusy(false);
    if(error){setGateMsg(error.message);return;}
    try{history.replaceState(null,'',location.pathname);}catch{}
-   setNewPass('');setRecovery(false);setGateMsg('');show('Password changed. You are logged in.');
+   setNewPass('');setNewPass2('');setRecovery(false);setGateMsg('');show('Password changed. You are logged in.');
  };
  const gateNext=e=>{e.preventDefault();const em=gateEmail.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){setGateMsg('Enter a valid Gmail address');return;}setGateEmail(em);setGateMsg('');setGatePass('');setGateStep('pass');};
  const gateSubmit=async e=>{
@@ -295,12 +299,29 @@ function App(){
    try{const l=JSON.parse(localStorage.getItem(affKey())||'[]');localStorage.setItem(affKey(),JSON.stringify(l.filter(x=>x!==id)));}catch{}
    try{await supabase.from('affiliate_products').delete().eq('user_id',session.user.id).eq('product_id',p.id);}catch{}
  };
+ const photoFile=async(u,name)=>{const r=await fetch(u,{mode:'cors'});if(!r.ok)throw new Error('img');const b=await r.blob();const ext=(b.type.split('/')[1]||'jpg').replace('jpeg','jpg').split('+')[0];return new File([b],`${name}.${ext}`,{type:b.type||'image/jpeg'});};
  const shareAffiliate=async p=>{
    if(!affiliate)return;trackAffProduct(p);
    const url=`${location.origin}/product/${p.slug}?ref=${affiliate.code}`;
    const c=Number(p.affiliate_commission||0);
+   try{await navigator.clipboard.writeText(url);}catch{}
+   const im=imgOf(p);
+   if(im&&navigator.canShare){
+     try{const f=await photoFile(im,p.slug||'product');
+       if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:p.name,text:`${p.name}\n${url}`});show('Photo shared. Your link is copied: paste it as a link sticker in Instagram');return;}
+     }catch(e){if(e&&e.name==='AbortError')return;}
+   }
    if(navigator.share){try{await navigator.share({title:p.name,text:`Check out ${p.name} at STIKZO`,url});}catch{}return;}
-   try{await navigator.clipboard.writeText(url);show(`Affiliate link copied${c?` – earn ₹${c} per sale`:''}`);}catch{show(url);}
+   show(`Affiliate link copied${c?` – earn ₹${c} per sale`:''}`);
+ };
+ const downloadImages=async p=>{
+   const list=photosOf(p);if(!list.length){show('No photos for this product');return;}
+   let ok=0;
+   for(let i=0;i<list.length;i++){
+     try{const f=await photoFile(list[i],`${p.slug||'product'}-${i+1}`);const u=URL.createObjectURL(f);const a=document.createElement('a');a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);ok++;await new Promise(r=>setTimeout(r,350));}
+     catch{window.open(list[i],'_blank');}
+   }
+   show(ok?`${ok} photo${ok>1?'s':''} downloaded`:'Photos opened. Long-press to save');
  };
  const loadAffiliatesAdmin=async()=>{if(!supabase||!isOwner)return;const [{data:a},{data:s}]=await Promise.all([supabase.from('affiliates').select('*').order('created_at',{ascending:false}),supabase.from('affiliate_sales').select('*').order('created_at',{ascending:false})]);setAffiliates(a||[]);setAffSales(s||[]);};
  useEffect(()=>{if(admin&&isOwner&&adminTab==='Affiliates')loadAffiliatesAdmin();},[admin,session,adminTab]);
@@ -395,6 +416,7 @@ function App(){
      <p style={{color:'#ddd',margin:'0 0 20px'}}>Set a new 6-digit password</p>
      {!authReady||!session?<p style={{color:'#bbb'}}>Checking your reset link…</p>:<>
       <input type="password" inputMode="numeric" autoFocus required maxLength={6} placeholder="New 6-digit password" value={newPass} onChange={e=>setNewPass(e.target.value.replace(/\D/g,''))} style={field}/>
+      <input type="password" inputMode="numeric" required maxLength={6} placeholder="Confirm new password" value={newPass2} onChange={e=>setNewPass2(e.target.value.replace(/\D/g,''))} style={field}/>
       <button style={{width:'100%',padding:14,fontSize:16,fontWeight:800,borderRadius:12,border:0,background:'#FF9500',color:'#171717',cursor:'pointer'}} disabled={recBusy}>{recBusy?'Please wait…':'Save password'}</button></>}
      {gateMsg&&<p style={{color:'#ff9e80',marginTop:14}}>{gateMsg}</p>}
      <button type="button" onClick={()=>{setRecovery(false);try{history.replaceState(null,'',location.pathname);}catch{}}} style={{background:'none',border:0,color:'#bbb',marginTop:16,cursor:'pointer'}}>Cancel</button>
@@ -404,13 +426,19 @@ function App(){
    const wrap={minHeight:'100vh',background:'#171717',display:'flex',alignItems:'center',justifyContent:'center',padding:20,fontFamily:"'DM Sans',sans-serif",position:'relative',overflow:'hidden'};
    const field={width:'100%',padding:'14px 16px',fontSize:16,borderRadius:12,border:'2px solid #FF9500',background:'#fff',color:'#171717',boxSizing:'border-box',marginBottom:12};
    const goBtn={width:'100%',padding:14,fontSize:16,fontWeight:800,borderRadius:12,border:0,background:'#FF9500',color:'#171717',cursor:'pointer'};
-   const logoImg=<div style={{background:'#fff',borderRadius:20,padding:'10px 16px',display:'inline-block',marginBottom:18}}><img src="/stikzo-logo.jpg" alt="STIKZO" style={{width:150,display:'block'}}/></div>;
+   const logoImg=<img src="/stikzo-logo-cut.png" alt="STIKZO" style={{width:210,maxWidth:'70%',display:'block',margin:'0 auto 14px'}}/>;
    if(!authReady)return <div style={{...wrap,textAlign:'center'}}><GateBg/><div style={{position:'relative'}}>{logoImg}</div></div>;
-   return <div style={wrap}><GateBg/><form onSubmit={gateStep==='email'?gateNext:gateSubmit} style={{width:'100%',maxWidth:380,textAlign:'center',color:'#fff',position:'relative',zIndex:1}}>
+   return <div style={wrap}><GateBg/><form onSubmit={gateStep==='forgot'?sendReset:gateStep==='email'?gateNext:gateSubmit} style={{width:'100%',maxWidth:380,textAlign:'center',color:'#fff',position:'relative',zIndex:1}}>
      {logoImg}
      <h1 style={{margin:'0 0 4px',fontSize:28}}>STIK<span style={{color:'#FF9500'}}>ZO</span> Login</h1>
      <p style={{color:'#bbb',margin:'0 0 24px',fontSize:13,letterSpacing:1}}>SMART SHOPPING. BEST DEALS.</p>
-     {gateStep==='email'?<>
+     {gateStep==='forgot'?<>
+       <p style={{margin:'0 0 14px',color:'#ddd'}}>Enter your Gmail. We will email you a link to set a new password.</p>
+       <label style={{display:'block',textAlign:'left',fontWeight:700,marginBottom:6}}>Your Gmail address</label>
+       <input type="email" autoFocus autoComplete="email" required placeholder="yourname@gmail.com" value={gateEmail} onChange={e=>setGateEmail(e.target.value)} style={field}/>
+       <button style={goBtn} disabled={gateBusy}>{gateBusy?'Please wait…':'Send reset link'}</button>
+       <button type="button" onClick={()=>{setGateStep('pass');setGateMsg('');}} style={{background:'none',border:0,color:'#FF9500',fontWeight:700,cursor:'pointer',marginTop:14,fontSize:14}}>‹ Back to login</button>
+     </>:gateStep==='email'?<>
        <label style={{display:'block',textAlign:'left',fontWeight:700,marginBottom:6}}>Your Gmail address</label>
        <input type="email" autoFocus autoComplete="email" required placeholder="yourname@gmail.com" value={gateEmail} onChange={e=>setGateEmail(e.target.value)} style={field}/>
        <button style={goBtn}>Next</button>
@@ -420,7 +448,7 @@ function App(){
        <input type="password" inputMode="numeric" autoFocus autoComplete="current-password" required placeholder="••••••" value={gatePass} onChange={e=>setGatePass(e.target.value)} style={field}/>
        <p style={{color:'#aaa',fontSize:12,margin:'0 0 14px',textAlign:'left'}}>New here? Choose any 6 digits. Your account is created and you stay logged in on this phone.</p>
        <button style={goBtn} disabled={gateBusy}>{gateBusy?'Please wait…':'Login'}</button>
-       <button type="button" onClick={forgotPass} disabled={gateBusy} style={{background:'none',border:0,color:'#FF9500',fontWeight:700,cursor:'pointer',marginTop:14,fontSize:14}}>Forgot password?</button>
+       <button type="button" onClick={()=>{setGateStep('forgot');setGateMsg('');}} style={{background:'none',border:0,color:'#FF9500',fontWeight:700,cursor:'pointer',marginTop:14,fontSize:14}}>Forgot password?</button>
      </>}
      {gateMsg&&<p style={{color:'#ff9e80',marginTop:14}}>{gateMsg}</p>}
    </form></div>;
@@ -443,7 +471,7 @@ function App(){
   return <>
    <div style={{background:'#171717',borderRadius:18,padding:'26px 18px',textAlign:'center',color:'#fff',marginBottom:14}}>
     <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:10}}>
-     <img src={logo} alt="" onError={e=>e.currentTarget.style.display='none'} style={{width:62,height:56,objectFit:'contain',background:'#fff',borderRadius:12,padding:4}}/>
+     <img src="/stikzo-logo-cut.png" alt="" onError={e=>e.currentTarget.style.display='none'} style={{width:100,height:'auto',objectFit:'contain'}}/>
      <span style={{fontSize:46,fontWeight:900,letterSpacing:-2,lineHeight:1}}>STIK<span style={{color:'#FF9500'}}>ZO</span></span>
     </div>
     <div style={{marginTop:8,color:'#FF9500',fontWeight:700,letterSpacing:1.5,fontSize:13,textTransform:'uppercase'}}>Affiliate Program Dashboard</div>
@@ -491,7 +519,7 @@ function App(){
   <p><b>10. Changes.</b> STIKZO may update these terms or the commission at any time. If you continue to promote STIKZO products, you accept the updated terms.</p>
   <p><b>By tapping “Join now”, you confirm that you have read and agree to these Terms &amp; Conditions.</b></p>
  </div><button className="btn full" style={{marginTop:12,background:termsOk?'#FF9500':'#ccc',color:'#fff',border:'none'}} disabled={!termsOk} onClick={()=>goPage('aff-form')}>Join now</button>{!termsOk&&<small className="muted">Scroll to the end of the terms to enable “Join now”.</small>}</div>}
- {page==='aff-form'&&<form className="box pf" onSubmit={saveAffiliateForm}><style>{AFFCSS}</style><div className="pf-hero"><img src={logo} alt="" onError={e=>e.currentTarget.style.display='none'}/><div><b>STIK<span>ZO</span></b><small>Affiliate Partner Program</small></div></div><div className="pf-body"><h2>Affiliate details</h2><p className="pf-sub">Tell us about yourself to join the STIKZO Affiliate Program.</p><div className="form-grid">
+ {page==='aff-form'&&<form className="box pf" onSubmit={saveAffiliateForm}><style>{AFFCSS}</style><div className="pf-hero"><img src="/stikzo-logo-cut.png" alt="" onError={e=>e.currentTarget.style.display='none'}/><div><b>STIK<span>ZO</span></b><small>Affiliate Partner Program</small></div></div><div className="pf-body"><h2>Affiliate details</h2><p className="pf-sub">Tell us about yourself to join the STIKZO Affiliate Program.</p><div className="form-grid">
   <label className="full">First name<input required value={affForm.first_name} onChange={e=>setAffForm({...affForm,first_name:e.target.value})}/></label>
   <label>Age<input required type="number" min="18" max="100" value={affForm.age} onChange={e=>setAffForm({...affForm,age:e.target.value})}/></label>
   <label>Gender<select required value={affForm.gender} onChange={e=>setAffForm({...affForm,gender:e.target.value})}><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></label>
@@ -510,11 +538,11 @@ function App(){
  <div style={{display:'flex',gap:12}}><button type="button" className={'pf-chip'+(affForm.correct==='yes'?' on':'')} onClick={()=>setAffForm({...affForm,correct:'yes'})}>Yes</button><button type="button" className={'pf-chip'+(affForm.correct==='no'?' on':'')} onClick={()=>setAffForm({...affForm,correct:'no'})}>No</button></div>
  {affForm.correct==='no'&&<p style={{color:'#b00020',margin:'6px 0 0'}}>Please correct your details above, then select “Yes”.</p>}
  <button className="pf-save" disabled={affBusy}>{affBusy?'Saving…':'Save & continue'}</button></div></form>}
- {page==='aff-payout'&&<form className="box pf" onSubmit={savePayout}><style>{AFFCSS}</style><div className="pf-hero"><img src={logo} alt="" onError={e=>e.currentTarget.style.display='none'}/><div><b>STIK<span>ZO</span></b><small>Affiliate Partner Program</small></div></div><div className="pf-body"><h2>Payment details</h2><p className="pf-sub">How would you like to receive your affiliate earnings?</p><div style={{display:'flex',gap:10,marginBottom:16}}>{[['gpay','GPay'],['bank','Bank account']].map(([k,l])=><button type="button" key={k} className={'pf-chip'+(affPay.method===k?' on':'')} style={{flex:1,justifyContent:'center'}} onClick={()=>setAffPay({...affPay,method:k})}>{l}</button>)}</div>
+ {page==='aff-payout'&&<form className="box pf" onSubmit={savePayout}><style>{AFFCSS}</style><div className="pf-hero"><img src="/stikzo-logo-cut.png" alt="" onError={e=>e.currentTarget.style.display='none'}/><div><b>STIK<span>ZO</span></b><small>Affiliate Partner Program</small></div></div><div className="pf-body"><h2>Payment details</h2><p className="pf-sub">How would you like to receive your affiliate earnings?</p><div style={{display:'flex',gap:10,marginBottom:16}}>{[['gpay','GPay'],['bank','Bank account']].map(([k,l])=><button type="button" key={k} className={'pf-chip'+(affPay.method===k?' on':'')} style={{flex:1,justifyContent:'center'}} onClick={()=>setAffPay({...affPay,method:k})}>{l}</button>)}</div>
  {affPay.method==='gpay'&&<div className="form-grid"><label className="full">What is your GPay number?<input required inputMode="numeric" maxLength={10} value={affPay.gpay_number} onChange={e=>setAffPay({...affPay,gpay_number:e.target.value.replace(/\D/g,'')})}/></label><label className="full">What is the name of the person who uses this GPay?<input required value={affPay.gpay_name} onChange={e=>setAffPay({...affPay,gpay_name:e.target.value})}/></label></div>}
  {affPay.method==='bank'&&<div className="form-grid"><label className="full">What is the name of your bank?<input required value={affPay.bank_name} onChange={e=>setAffPay({...affPay,bank_name:e.target.value})}/></label><label className="full">What is the name of the person who uses this bank account?<input required value={affPay.bank_holder} onChange={e=>setAffPay({...affPay,bank_holder:e.target.value})}/></label><label className="full">What is your account number?<input required inputMode="numeric" maxLength={18} value={affPay.bank_account} onChange={e=>setAffPay({...affPay,bank_account:e.target.value.replace(/\D/g,'')})}/></label><label className="full">What is your IFSC code?<input required maxLength={11} value={affPay.bank_ifsc} onChange={e=>setAffPay({...affPay,bank_ifsc:e.target.value.toUpperCase()})}/></label></div>}
  <button className="pf-save" disabled={affBusy||!affPay.method}>{affBusy?'Saving…':'Save'}</button></div></form>}
- {page==='product'&&selected&&<><div className="crumb" onClick={()=>setPage('home')}>Home / {selected.category} / {selected.name}</div><div className="product-detail"><Gallery key={selected.id} product={selected}/><div className="detail-copy"><p className="eyebrow" style={{margin:'6px 0 2px'}}>{selected.category}</p><h1 style={{fontSize:22,lineHeight:1.25,margin:'2px 0 6px'}}>{selected.name}</h1><div style={{display:'flex',alignItems:'baseline',gap:12,flexWrap:'wrap'}}><div className="price big" style={{margin:0}}>{money(selected.price)} <del>{Number(selected.mrp)>Number(selected.price)?money(selected.mrp):''}</del></div>{isAffiliate?(Number(selected.affiliate_commission)>0&&<p className="save" style={{margin:0,color:'#FF7900',fontWeight:700}}>Earn {money(selected.affiliate_commission)} per sale</p>):<p className="save" style={{margin:0}}>You save {money(Math.max(0,selected.mrp-selected.price))}</p>}</div><p className={selected.stock<=5?'stock low':'stock'} style={{margin:'4px 0'}}>{selected.stock>0?`Only ${selected.stock} left in stock`:'Out of stock'}</p><QuantityBox key={selected.id} product={selected} onAdd={add} onBuy={(p,q)=>{add(p,q);setPage('cart')}} unitTotal={unitTotal} affiliate={isAffiliate?{onShare:()=>shareAffiliate(selected)}:null}/><Description key={selected.id} text={selected.description}/><h3>Specifications</h3><div className="specs">{Object.entries(selected.specifications||{}).map(([k,v])=><div><b>{k}</b><span>{v}</span></div>)}</div><div className="share-row"><button className="btn outline" onClick={()=>copyLink(selected)}><Copy size={15}/> Copy product link</button><button className="btn outline" onClick={()=>shareLink(selected)}><Share2 size={15}/> Share</button></div></div></div><Reviews reviews={reviews}/>{(()=>{const others=products.filter(p=>p.id!==selected.id);const list=[...others.filter(p=>p.category===selected.category),...others.filter(p=>p.category!==selected.category)].slice(0,8);return list.length?<section style={{marginTop:24}}><div className="section-head"><div><p className="eyebrow">YOU MAY ALSO LIKE</p><h2>Similar products</h2></div></div><div className="products-grid">{list.map(p=><ProductCard key={p.id} p={p}/>)}</div></section>:null})()}</>}
+ {page==='product'&&selected&&<><div className="crumb" onClick={()=>setPage('home')}>Home / {selected.category} / {selected.name}</div><div className="product-detail"><Gallery key={selected.id} product={selected}/><div className="detail-copy"><p className="eyebrow" style={{margin:'6px 0 2px'}}>{selected.category}</p><h1 style={{fontSize:22,lineHeight:1.25,margin:'2px 0 6px'}}>{selected.name}</h1><div style={{display:'flex',alignItems:'baseline',gap:12,flexWrap:'wrap'}}><div className="price big" style={{margin:0}}>{money(selected.price)} <del>{Number(selected.mrp)>Number(selected.price)?money(selected.mrp):''}</del></div>{isAffiliate?(Number(selected.affiliate_commission)>0&&<p className="save" style={{margin:0,color:'#FF7900',fontWeight:700}}>Earn {money(selected.affiliate_commission)} per sale</p>):<p className="save" style={{margin:0}}>You save {money(Math.max(0,selected.mrp-selected.price))}</p>}</div><p className={selected.stock<=5?'stock low':'stock'} style={{margin:'4px 0'}}>{selected.stock>0?`Only ${selected.stock} left in stock`:'Out of stock'}</p><QuantityBox key={selected.id} product={selected} onAdd={add} onBuy={(p,q)=>{add(p,q);setPage('cart')}} unitTotal={unitTotal} affiliate={isAffiliate?{onShare:()=>shareAffiliate(selected),onDownload:()=>downloadImages(selected)}:null}/><Description key={selected.id} text={selected.description}/><h3>Specifications</h3><div className="specs">{Object.entries(selected.specifications||{}).map(([k,v])=><div><b>{k}</b><span>{v}</span></div>)}</div><div className="share-row"><button className="btn outline" onClick={()=>copyLink(selected)}><Copy size={15}/> Copy product link</button><button className="btn outline" onClick={()=>shareLink(selected)}><Share2 size={15}/> Share</button></div></div></div><Reviews reviews={reviews}/>{(()=>{const others=products.filter(p=>p.id!==selected.id);const list=[...others.filter(p=>p.category===selected.category),...others.filter(p=>p.category!==selected.category)].slice(0,8);return list.length?<section style={{marginTop:24}}><div className="section-head"><div><p className="eyebrow">YOU MAY ALSO LIKE</p><h2>Similar products</h2></div></div><div className="products-grid">{list.map(p=><ProductCard key={p.id} p={p}/>)}</div></section>:null})()}</>}
  {page==='cart'&&<><div className="section-head"><div><p className="eyebrow">YOUR BAG</p><h2>Shopping cart</h2></div></div>{!cart.length?<div className="empty">Your cart is empty. <button className="text-link" onClick={()=>setPage('home')}>Continue shopping</button></div>:<div className="cart-layout"><div className="box">{cart.map(p=><div className="cart-line"><div className="cart-thumb">{p.image_url?<img src={p.image_url}/>:<span>STZ</span>}</div><div className="cart-product"><b>{p.name}</b><small>{money(unitTotal(p,p.qty))} for {p.qty}</small><div className="qty-control"><button onClick={()=>changeQty(p.id,-1)}><Minus size={14}/></button>{p.qty}<button onClick={()=>changeQty(p.id,1)}><Plus size={14}/></button></div></div><button className="icon-button" onClick={()=>setCart(c=>c.filter(x=>x.id!==p.id))}><Trash2 size={17}/></button></div>)}</div><div className="box summary"><h3>Order summary</h3><div className="ln"><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="ln"><span>Delivery</span><b>Calculated at checkout</b></div><div className="ln total"><span>Estimated total</span><b>{money(subtotal)}</b></div><button className="btn full" onClick={()=>setCheckout(true)}>Proceed to checkout</button><p className="muted">Cash on Delivery only</p></div></div>}</>}
  {page==='order'&&orderDone&&<div className="box order-view"><div className="success-icon"><CheckCircle2/></div><p className="eyebrow">ORDER DETAILS</p><h1>{orderDone.order_code||orderDone.id}</h1><p>Your COD order has been received.</p><div className="ln"><span>Status</span><b className="status">{orderDone.status||'Pending'}</b></div><div className="ln"><span>Total</span><b>{money(orderDone.total)}</b></div><button className="btn" onClick={()=>setPage('home')}>Continue shopping</button></div>}
  {page==='success'&&<div className="success-screen"><div className="success-icon"><CheckCircle2/></div><h1>Hey 👋 Your Order Has Been Confirmed!</h1><p>Thank you for shopping with STIKZO.</p><b>{orderDone?.order_code}</b><p>Redirecting to your order details…</p></div>}
@@ -612,7 +640,7 @@ function ImageViewer({images,start,onClose}){
   <div style={{position:'absolute',bottom:22,left:0,right:0,textAlign:'center',color:'#fff',fontSize:12,opacity:.8}}>Tap to zoom · Swipe for next photo</div>
  </div>}
 function Gallery({product}){const photos=photosOf(product),[active,setActive]=useState(0),[view,setView]=useState(false);return <div><div className="detail-image" style={{cursor:'zoom-in'}} onClick={()=>photos.length&&setView(true)}>{photos.length?<img src={photos[active]||photos[0]} alt={product.name}/>:<div className="placeholder large">STIKZO</div>}</div>{photos.length>1&&<div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>{photos.map((url,i)=><button type="button" key={url} aria-label={`Show photo ${i+1}`} onClick={()=>setActive(i)} style={{width:60,height:60,padding:0,overflow:'hidden',borderRadius:8,background:'#fff',border:i===active?'2px solid #FF7900':'1px solid #ddd'}}><img src={url} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}}/></button>)}</div>}{view&&<ImageViewer images={photos} start={active} onClose={n=>{setActive(n);setView(false);}}/>}</div>}
-function QuantityBox({product,onAdd,onBuy,unitTotal,affiliate}){const [qty,setQty]=useState(1);return <div className="quantity-box" style={{padding:'10px 12px',margin:'8px 0'}}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:10}}><div style={{display:'flex',alignItems:'center',gap:10}}><b>Qty</b><div className="qty-control"><button onClick={()=>setQty(Math.max(1,qty-1))}><Minus size={14}/></button>{qty}<button onClick={()=>setQty(Math.min(Number(product.stock)||1,qty+1))}><Plus size={14}/></button></div></div><b>{money(unitTotal(product,qty))}</b></div>{affiliate&&<button type="button" className="btn outline full" style={{marginBottom:8,borderColor:'#FF9500',color:'#FF9500'}} onClick={affiliate.onShare}>Affiliate this product</button>}<button className="btn full" disabled={!product.stock} onClick={()=>onBuy(product,qty)}>Buy Now</button><button className="btn outline full" style={{marginTop:8}} disabled={!product.stock} onClick={()=>onAdd(product,qty)}>Add to Cart</button></div>}
+function QuantityBox({product,onAdd,onBuy,unitTotal,affiliate}){const [qty,setQty]=useState(1);return <div className="quantity-box" style={{padding:'10px 12px',margin:'8px 0'}}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:10}}><div style={{display:'flex',alignItems:'center',gap:10}}><b>Qty</b><div className="qty-control"><button onClick={()=>setQty(Math.max(1,qty-1))}><Minus size={14}/></button>{qty}<button onClick={()=>setQty(Math.min(Number(product.stock)||1,qty+1))}><Plus size={14}/></button></div></div><b>{money(unitTotal(product,qty))}</b></div>{affiliate&&<button type="button" className="btn outline full" style={{marginBottom:8,borderColor:'#FF9500',color:'#FF9500'}} onClick={affiliate.onShare}>Affiliate this product</button>}{affiliate&&affiliate.onDownload&&<button type="button" className="btn outline full" style={{marginBottom:8}} onClick={affiliate.onDownload}>Download product photos</button>}<button className="btn full" disabled={!product.stock} onClick={()=>onBuy(product,qty)}>Buy Now</button><button className="btn outline full" style={{marginTop:8}} disabled={!product.stock} onClick={()=>onAdd(product,qty)}>Add to Cart</button></div>}
 function Description({text}){const [open,setOpen]=useState(false);const t=text||'';const clamp={whiteSpace:'pre-line',...(open?{}:{display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'})};return <div><p className="detail-description" style={clamp}>{t}</p>{(t.length>90||t.includes('\n'))&&<button type="button" className="btn" style={{background:'#111',color:'#fff',padding:'6px 14px',marginTop:6}} onClick={()=>setOpen(!open)}>{open?'See less':'See more'}</button>}</div>}
 function Reviews({reviews}){const avg=reviews.length?(reviews.reduce((a,r)=>a+Number(r.rating),0)/reviews.length).toFixed(1):null;return <section className="box" style={{marginTop:20}}><h3>Customer reviews</h3>{avg&&<p><b>{avg} ★</b> · {reviews.length} review{reviews.length>1?'s':''}</p>}{!reviews.length&&<p className="muted">No reviews yet.</p>}{reviews.map(r=><div key={r.id} style={{borderTop:'1px solid #eee',padding:'10px 0'}}><b>{r.reviewer_name}</b><div style={{color:'#FF7900'}}>{'★'.repeat(r.rating)}{'☆'.repeat(5-r.rating)}</div>{r.comment&&<p style={{margin:'4px 0 0'}}>{r.comment}</p>}</div>)}</section>}
 function CopyBtn({text,all}){const [done,setDone]=useState(false);const go=async()=>{try{await navigator.clipboard.writeText(text);}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');}catch{}t.remove();}setDone(true);setTimeout(()=>setDone(false),1500);};return <button type="button" onClick={go} style={{marginLeft:8,padding:'2px 8px',fontSize:12,border:'1px solid #bbb',borderRadius:6,background:done?'#e8f7e8':'#fff',color:'#111',cursor:'pointer'}}>{done?'Copied ✓':(all?'Copy all':'Copy')}</button>}
@@ -621,7 +649,7 @@ function TrackingEditor({o,onSave}){const [c,setC]=useState(o.courier||''),[t,se
 const AFFCSS=`
 .pf{max-width:560px;margin:0 auto;padding:0!important;overflow:hidden;border-radius:22px!important;box-shadow:0 10px 30px rgba(0,0,0,.12);border:0!important;background:#fff}
 .pf-hero{background:#171717;color:#fff;padding:22px 20px;display:flex;align-items:center;gap:14px}
-.pf-hero img{width:58px;height:52px;object-fit:contain;background:#fff;border-radius:12px;padding:4px}
+.pf-hero img{width:92px;height:auto;object-fit:contain}
 .pf-hero b{font-size:26px;font-weight:900;letter-spacing:-1px;display:block;line-height:1}.pf-hero b span{color:#FF9500}
 .pf-hero small{color:#FF9500;font-weight:700;letter-spacing:1.2px;font-size:11px;text-transform:uppercase}
 .pf-body{padding:20px}
@@ -640,10 +668,19 @@ const AFFCSS=`
 .pf .pf-save:disabled{opacity:.6}
 @media(max-width:380px){.pf .form-grid{grid-template-columns:1fr}}
 `;
-const GateBg=()=>{const I=[Shirt,Footprints,Utensils,Zap,CookingPot,Headphones,Plug,Watch,Lamp,Smartphone,Shirt,Footprints,Utensils,Zap,Headphones,CookingPot];
- return <div aria-hidden="true" style={{position:'absolute',inset:0,overflow:'hidden',pointerEvents:'none'}}>
-  <style>{`@keyframes stzfly{from{transform:translateX(-90px) rotate(-8deg)}to{transform:translateX(calc(100vw + 90px)) rotate(10deg)}}@media(prefers-reduced-motion:reduce){.stzf{animation:none!important}}`}</style>
-  {I.map((C,n)=><span key={n} className="stzf" style={{position:'absolute',left:0,top:`${3+(n*6.1)%92}%`,color:n%3===0?'#FF9500':'#ffffff',opacity:n%3===0?.32:.14,animation:`stzfly ${16+(n*7)%13}s linear infinite`,animationDelay:`-${(n*5.3)%20}s`}}><C size={28+(n*9)%26} strokeWidth={1.6}/></span>)}
+const GateBg=()=>{
+ const lanes=[
+  {top:'5%',dur:70,size:50,icons:[Shirt,Gem,Glasses,ShoppingBag,Shirt,Gem,Glasses,ShoppingBag]},
+  {top:'27%',dur:52,size:58,icons:[Footprints,Tag,Footprints,Sparkles,Footprints,Tag,Footprints,Sparkles]},
+  {top:'66%',dur:60,size:58,icons:[Utensils,CookingPot,CupSoda,Coffee,Utensils,CookingPot,CupSoda,Coffee]},
+  {top:'86%',dur:46,size:50,icons:[Zap,Plug,Headphones,Smartphone,Lamp,Watch,Zap,Headphones]}];
+ return <div aria-hidden="true" style={{position:'absolute',inset:0,overflow:'hidden',pointerEvents:'none',background:'radial-gradient(circle at 50% 38%,rgba(255,149,0,.16),transparent 55%)'}}>
+  <style>{`@keyframes stzlane{from{transform:translateX(-50%)}to{transform:translateX(0)}}.stzlane{display:flex;gap:26px;width:max-content;animation:stzlane linear infinite}@media(prefers-reduced-motion:reduce){.stzlane{animation:none}}`}</style>
+  {lanes.map((L,li)=><div key={li} style={{position:'absolute',left:0,top:L.top,opacity:li%2?.55:.8}}>
+   <div className="stzlane" style={{animationDuration:`${L.dur}s`}}>
+    {[0,1].flatMap(k=>L.icons.map((C,n)=><span key={k+'-'+n} style={{width:L.size,height:L.size,borderRadius:16,flex:'none',display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(255,149,0,.07)',border:'1px solid rgba(255,149,0,.22)',color:(n+li)%2?'#ffffff':'#FF9500',boxShadow:'0 0 18px rgba(255,149,0,.10)'}}><C size={Math.round(L.size*.5)} strokeWidth={1.7}/></span>))}
+   </div>
+  </div>)}
  </div>;};
 const catKey=c=>String(c||'').trim().replace(/\s+/g,' ').toLowerCase();
 const imgOf=p=>(p&&(p.image_url||(Array.isArray(p.images)&&p.images[0])))||'';
