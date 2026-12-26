@@ -28,7 +28,7 @@ function App(){
  const [ownerEmail,setOwnerEmail]=useState('');
  const [ordersSearch,setOrdersSearch]=useState('');
  const [myOrders,setMyOrders]=useState(()=>{try{return JSON.parse(localStorage.getItem('stikzo-my-orders')||'[]')}catch{return []}});
- const [myStatus,setMyStatus]=useState({});const [viewOrder,setViewOrder]=useState(null);const [affProducts,setAffProducts]=useState([]);
+ const [myStatus,setMyStatus]=useState({});const [viewOrder,setViewOrder]=useState(null);const [affProducts,setAffProducts]=useState([]);const [affStats,setAffStats]=useState(null),[affStatsErr,setAffStatsErr]=useState(''),[affStatsBusy,setAffStatsBusy]=useState(false);
  const [reviews,setReviews]=useState([]),[reviewForm,setReviewForm]=useState({product_id:'',reviewer_name:'',rating:5,comment:''}),[adminReviews,setAdminReviews]=useState([]);
  const [productMap,setProductMap]=useState({});
  const [reels,setReels]=useState([]),[reelForm,setReelForm]=useState({title:'',product_id:''}),[reelUploading,setReelUploading]=useState(false);
@@ -258,6 +258,15 @@ function App(){
    setAffProducts(ids);
  };
  useEffect(()=>{loadAffProducts();},[session?.user?.id,isAffiliate]);
+ const loadAffStats=async()=>{
+   if(!session||!isAffiliate)return;setAffStatsBusy(true);
+   try{const res=await fetch('/api/affiliate-stats',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({product_ids:affProducts})});
+     const d=await res.json().catch(()=>({}));
+     if(res.ok){setAffStats(d);setAffStatsErr('');}else setAffStatsErr(d.error||'Could not load your sales');
+   }catch{setAffStatsErr('Could not load your sales');}
+   setAffStatsBusy(false);
+ };
+ useEffect(()=>{if(page==='affdash'&&isAffiliate)loadAffStats();},[page,isAffiliate,affProducts.join(',')]);
  const trackAffProduct=async p=>{
    if(!session||!p)return;const id=String(p.id);
    setAffProducts(old=>old.includes(id)?old:[id,...old]);
@@ -392,7 +401,48 @@ function App(){
  {page==='category'&&<><div className="section-head"><div><p className="eyebrow">BROWSE</p><h2>Category</h2></div></div><div className="category-row">{categories.map(c=><button key={c} className="category" onClick={()=>pickCategory(c)}>{c}<ChevronRight size={16}/></button>)}</div></>}
  {page==='best'&&<><div className="section-head"><div><p className="eyebrow">TOP PICKS</p><h2>Best selling</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{bestList.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!bestList.length&&<div className="empty">No best selling products yet.</div>}</>}
  {page==='myorders'&&<><div className="section-head"><div><p className="eyebrow">YOUR PURCHASES</p><h2>My orders</h2></div></div>{!myOrders.length?<div className="empty">No orders yet. <button className="text-link" onClick={goHome}>Start shopping</button></div>:<div className="box">{myOrders.map(o=><OrderTrack key={o.order_code} o={o} s={myStatus[o.order_code]} products={products} onOpen={()=>{setViewOrder(o.order_code);goPage('orderdetail');}}/>)}<button className="btn outline" onClick={loadMyOrders}>Refresh status</button></div>}</>}
-{page==='affdash'&&(!isAffiliate?<div className="empty">Affiliate dashboard is only for STIKZO affiliate partners. <button className="text-link" onClick={()=>goPage('partner')}>Join now</button></div>:<><div className="section-head"><div><p className="eyebrow">AFFILIATE</p><h2>Affiliate dashboard</h2></div></div><div className="box" style={{marginBottom:12}}><small className="block">Your affiliate code</small><b>{affiliate.code}</b><CopyBtn text={affiliate.code}/><small className="block" style={{marginTop:6}}>Products you affiliated: <b>{affProducts.filter(id=>products.some(p=>String(p.id)===id)).length}</b></small></div>{!affProducts.length?<div className="empty">No affiliated products yet. Open a product and tap <b>Affiliate this product</b>.</div>:<div className="box">{affProducts.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean).map(p=><div key={p.id} style={{display:'flex',gap:12,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}>{imgOf(p)?<img src={imgOf(p)} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:8,border:'1px solid #eee',cursor:'pointer'}} onClick={()=>openProduct(p)}/>:<div style={{width:64,height:64,background:'#eee',borderRadius:8}}/>}<div style={{flex:1,minWidth:0}}><b style={{display:'block'}}>{p.name}</b><small>{money(p.price)}{Number(p.affiliate_commission)>0&&<> · Earn <b style={{color:'#FF7900'}}>{money(p.affiliate_commission)}</b></>}</small><div style={{display:'flex',gap:8,marginTop:6}}><button type="button" className="btn" style={{padding:'6px 12px'}} onClick={()=>shareAffiliate(p)}>Share link</button><button type="button" className="btn outline" style={{padding:'6px 12px'}} onClick={()=>removeAffProduct(p)}>Remove</button></div></div></div>)}</div>}</>)}
+{page==='affdash'&&(!isAffiliate?<div className="empty">Affiliate dashboard is only for STIKZO affiliate partners. <button className="text-link" onClick={()=>goPage('partner')}>Join now</button></div>:(()=>{
+  const nm=(affStats?.name||affiliate.first_name||session?.user?.user_metadata?.full_name||'Partner');
+  const known=(affStats?.rows||[]);
+  const extra=affProducts.filter(id=>!known.some(r=>r.product_id===id)).map(id=>products.find(p=>String(p.id)===id)).filter(Boolean).map(p=>({product_id:String(p.id),name:p.name,mrp:Number(p.mrp)||Number(p.price),commission:Number(p.affiliate_commission)||0,affiliated_at:null,first_sale:null,sales:0,today:0,month:0}));
+  const rows=[...known,...extra];
+  const tot=rows.reduce((t,r)=>({today:t.today+r.today,month:t.month+r.month,sales:t.sales+r.sales}),{today:0,month:0,sales:0});
+  const th={padding:'10px 8px',textAlign:'left',fontSize:12,color:'#FF9500',whiteSpace:'nowrap',background:'#171717'};
+  const td={padding:'10px 8px',fontSize:13,borderBottom:'1px solid #eee',verticalAlign:'top'};
+  return <>
+   <div style={{background:'#171717',borderRadius:18,padding:'26px 18px',textAlign:'center',color:'#fff',marginBottom:14}}>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:10}}>
+     <img src={logo} alt="" onError={e=>e.currentTarget.style.display='none'} style={{width:62,height:56,objectFit:'contain',background:'#fff',borderRadius:12,padding:4}}/>
+     <span style={{fontSize:46,fontWeight:900,letterSpacing:-2,lineHeight:1}}>STIK<span style={{color:'#FF9500'}}>ZO</span></span>
+    </div>
+    <div style={{marginTop:8,color:'#FF9500',fontWeight:700,letterSpacing:1.5,fontSize:13,textTransform:'uppercase'}}>Affiliate Program Dashboard</div>
+    <div style={{marginTop:16,fontSize:30,fontWeight:800,lineHeight:1.15,wordBreak:'break-word'}}>{String(nm).charAt(0).toUpperCase()+String(nm).slice(1)}</div>
+    <small style={{color:'#bbb'}}>Code: <b style={{color:'#fff'}}>{affiliate.code}</b></small><CopyBtn text={affiliate.code}/>
+   </div>
+   <div className="box" style={{padding:0,overflow:'hidden'}}>
+    <div style={{overflowX:'auto'}}>
+     <table style={{width:'100%',minWidth:640,borderCollapse:'collapse'}}>
+      <thead><tr><th style={th}>Date</th><th style={th}>Product name</th><th style={th}>MRP</th><th style={th}>Commission</th><th style={th}>No. of sales</th><th style={th}>Today's earnings</th><th style={th}>This month's earnings</th></tr></thead>
+      <tbody>
+       {!rows.length&&<tr><td style={{...td,textAlign:'center',padding:24}} colSpan={7}>{affStatsBusy?'Loading…':<>No affiliated products yet. Open a product and tap <b>Affiliate this product</b>.</>}</td></tr>}
+       {rows.map(r=>{const pr=products.find(p=>String(p.id)===r.product_id);return <tr key={r.product_id}>
+        <td style={td}>{fmtDate(r.affiliated_at||r.first_sale)||'—'}</td>
+        <td style={{...td,minWidth:140}}><b style={{display:'block',cursor:pr?'pointer':'default'}} onClick={()=>pr&&openProduct(pr)}>{r.name}</b>{pr&&<><button type="button" className="text-link" style={{fontSize:12}} onClick={()=>shareAffiliate(pr)}>Share link</button> · <button type="button" className="text-link" style={{fontSize:12}} onClick={()=>removeAffProduct(pr)}>Remove</button></>}</td>
+        <td style={td}>{money(r.mrp)}</td>
+        <td style={{...td,color:'#FF7900',fontWeight:700}}>{money(r.commission)}</td>
+        <td style={td}>{r.sales}</td>
+        <td style={td}>{money(r.today)}</td>
+        <td style={td}>{money(r.month)}</td>
+       </tr>;})}
+      </tbody>
+      {!!rows.length&&<tfoot><tr style={{background:'#fff7ec',fontWeight:800}}><td style={td} colSpan={4}>Total</td><td style={td}>{tot.sales}</td><td style={td}>{money(tot.today)}</td><td style={td}>{money(tot.month)}</td></tr></tfoot>}
+     </table>
+    </div>
+   </div>
+   {affStatsErr&&<p style={{color:'#b00020',marginTop:10}}>{affStatsErr}</p>}
+   <p className="muted" style={{fontSize:12,marginTop:10}}>Earnings are counted only for <b>Delivered</b> orders (cancelled orders are not counted). Today and this month use the order date.</p>
+   <button type="button" className="btn outline" onClick={loadAffStats} disabled={affStatsBusy} style={{marginTop:6}}>{affStatsBusy?'Refreshing…':'Refresh'}</button>
+  </>;})())}
  {page==='orderdetail'&&(()=>{const o=myOrders.find(x=>x.order_code===viewOrder);if(!o)return <div className="empty">Order not found. <button className="text-link" onClick={()=>goPage('myorders')}>My orders</button></div>;return <OrderDetail o={o} s={myStatus[o.order_code]} products={products} onBack={()=>goPage('myorders')}/>;})()}
  {page==='new'&&<><div className="section-head"><div><p className="eyebrow">JUST IN</p><h2>New arrivals</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{newList.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!newList.length&&<div className="empty">No products yet.</div>}</>}
  {page==='about'&&<div className="box" style={{lineHeight:1.65}}><h2 style={{marginTop:0}}>About Us – STIKZO</h2><p>Welcome to STIKZO, your everyday shopping destination!</p><p>At STIKZO, we believe that shopping should be simple, affordable, and enjoyable. Our goal is to bring you carefully selected products that combine quality, style, and value at budget-friendly prices.</p><p>From everyday essentials to trending products, we aim to make your online shopping experience convenient and hassle-free.</p><h3>Why Choose STIKZO?</h3><ul style={{paddingLeft:20}}><li><b>Premium Picks:</b> Carefully selected products for everyday needs.</li><li><b>Budget-Friendly Deals:</b> Great value at affordable prices.</li><li><b>Quality Focus:</b> Products selected with customer satisfaction in mind.</li><li><b>Easy Shopping:</b> A simple and convenient online shopping experience.</li><li><b>Customer Support:</b> We are here to help you with your shopping queries.</li></ul><p>Our mission is to make quality shopping accessible to everyone without compromising on value.</p><p><b>STIKZO – Smart Shopping, Better Deals!</b></p><p>Thank you for choosing STIKZO. ❤️</p></div>}
