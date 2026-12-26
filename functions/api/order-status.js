@@ -25,24 +25,30 @@ export async function onRequestPost({ request, env }) {
     Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`
   };
   const list = codes.map(c => `"${c}"`).join(',');
-  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at,courier,tracking_id,tracking_url,delivery_address,expected_delivery,order_items(*)&order_code=in.(${encodeURIComponent(list)})`;
+  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at,courier,tracking_id,tracking_url,expected_delivery,delivery_address,order_items(*)&order_code=in.(${encodeURIComponent(list)})`;
   const res = await fetch(url, { headers });
   if (!res.ok) return json({ error: 'Could not load order status' }, 502);
   const orders = await res.json();
 
-  const ids = [...new Set(orders.flatMap(o => (o.order_items || []).map(i => String(i.product_id))))]
+  const ids = [...new Set(orders.flatMap(o => (o.order_items || []).filter(i => i.product_id).map(i => String(i.product_id))))]
     .filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id));
   const pmap = {};
   if (ids.length) {
-    const pr = await fetch(`${env.SUPABASE_URL}/rest/v1/products?select=id,name,image_url,images,price&id=in.(${ids.join(',')})`, { headers });
+    const pr = await fetch(`${env.SUPABASE_URL}/rest/v1/products?select=id,name,image_url,images&id=in.(${ids.join(',')})`, { headers });
     if (pr.ok) (await pr.json()).forEach(p => { pmap[String(p.id)] = p; });
   }
   const out = orders.map(({ order_items, ...o }) => ({
     ...o,
     items: (order_items || []).map(i => {
       const p = pmap[String(i.product_id)] || {};
-      const imgs = Array.isArray(p.images) ? p.images : [];
-      return { name: p.name || i.product_name || 'Product', image_url: p.image_url || imgs[0] || '', quantity: i.quantity, unit_price: i.unit_price ?? p.price ?? 0, line_total: i.line_total ?? (Number(i.unit_price ?? p.price ?? 0) * Number(i.quantity || 1)) };
+      const img = p.image_url || (Array.isArray(p.images) && p.images[0]) || '';
+      return {
+        name: p.name || i.product_name || 'Product',
+        image_url: img,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        line_total: i.line_total
+      };
     })
   }));
   return json({ orders: out });
