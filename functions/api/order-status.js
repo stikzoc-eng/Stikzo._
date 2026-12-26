@@ -25,12 +25,15 @@ export async function onRequestPost({ request, env }) {
     Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`
   };
   const list = codes.map(c => `"${c}"`).join(',');
-  const url = `${env.SUPABASE_URL}/rest/v1/orders?select=order_code,status,total,created_at,courier,tracking_id,tracking_url,expected_delivery,delivery_address,order_items(*)&order_code=in.(${encodeURIComponent(list)})`;
-  const res = await fetch(url, { headers });
+  const base = `${env.SUPABASE_URL}/rest/v1/orders?order_code=in.(${encodeURIComponent(list)})&select=`;
+  const cols = 'order_code,status,total,created_at,courier,tracking_id,tracking_url,delivery_address,order_items(*)';
+  // expected_delivery needs a SQL step; if the column is missing, retry without it.
+  let res = await fetch(base + cols + ',expected_delivery', { headers });
+  if (!res.ok) res = await fetch(base + cols, { headers });
   if (!res.ok) return json({ error: 'Could not load order status' }, 502);
   const orders = await res.json();
 
-  const ids = [...new Set(orders.flatMap(o => (o.order_items || []).filter(i => i.product_id).map(i => String(i.product_id))))]
+  const ids = [...new Set(orders.flatMap(o => (o.order_items || []).map(i => String(i.product_id))))]
     .filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id));
   const pmap = {};
   if (ids.length) {
@@ -42,13 +45,7 @@ export async function onRequestPost({ request, env }) {
     items: (order_items || []).map(i => {
       const p = pmap[String(i.product_id)] || {};
       const img = p.image_url || (Array.isArray(p.images) && p.images[0]) || '';
-      return {
-        name: p.name || i.product_name || 'Product',
-        image_url: img,
-        quantity: i.quantity,
-        unit_price: i.unit_price,
-        line_total: i.line_total
-      };
+      return { product_id: i.product_id, name: p.name || i.product_name || 'Product', image_url: img, quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total };
     })
   }));
   return json({ orders: out });
