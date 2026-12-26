@@ -28,7 +28,7 @@ function App(){
  const [ownerEmail,setOwnerEmail]=useState('');
  const [ordersSearch,setOrdersSearch]=useState('');
  const [myOrders,setMyOrders]=useState(()=>{try{return JSON.parse(localStorage.getItem('stikzo-my-orders')||'[]')}catch{return []}});
- const [myStatus,setMyStatus]=useState({});
+ const [myStatus,setMyStatus]=useState({});const [viewOrder,setViewOrder]=useState(null);const [affProducts,setAffProducts]=useState([]);
  const [reviews,setReviews]=useState([]),[reviewForm,setReviewForm]=useState({product_id:'',reviewer_name:'',rating:5,comment:''}),[adminReviews,setAdminReviews]=useState([]);
  const [productMap,setProductMap]=useState({});
  const [reels,setReels]=useState([]),[reelForm,setReelForm]=useState({title:'',product_id:''}),[reelUploading,setReelUploading]=useState(false);
@@ -58,19 +58,20 @@ function App(){
  const [gateEmail,setGateEmail]=useState(''),[gatePass,setGatePass]=useState(''),[gateStep,setGateStep]=useState('email'),[gateBusy,setGateBusy]=useState(false),[gateMsg,setGateMsg]=useState('');
  const productsRef=useRef(products);productsRef.current=products;
  useEffect(()=>{
-   const key=`${page}|${selected?.slug||''}|${category}`;
+   const slugNow=selected?.slug||(page==='orderdetail'?viewOrder:'')||'';const key=`${page}|${slugNow}|${category}`;
    const url=page==='product'&&selected?`/product/${selected.slug}`:(page==='reels'?'/#reels':'/');
    const st=history.state;
    if(st&&st.k===key)return;
-   const entry={k:key,page,slug:selected?.slug||null,category,y:0};
+   const entry={k:key,page,slug:slugNow||null,category,y:0};
    if(!st||!st.k){if(page==='home'&&/^\/product\//.test(location.pathname))return;history.replaceState(entry,'',url);return;}
    history.pushState(entry,'',url);
- },[page,selected,category]);
+ },[page,selected,category,viewOrder]);
  useEffect(()=>{
    const on=e=>{const st=e.state;setDrawer(false);setCheckout(false);
      if(!st||!st.k){setSelected(null);setPage('home');setCategory('All products');return;}
      setCategory(st.category||'All products');
      if(st.page==='product'){const p=productsRef.current.find(x=>x.slug===st.slug);if(p){setSelected(p);setPage('product');}else{setSelected(null);setPage('home');}}
+     else if(st.page==='orderdetail'&&st.slug){setSelected(null);setViewOrder(st.slug);setPage('orderdetail');}
      else{setSelected(null);setPage(st.page||'home');}
      const y=st.y||0;setTimeout(()=>window.scrollTo(0,y),60);setTimeout(()=>window.scrollTo(0,y),350);};
    window.addEventListener('popstate',on);return()=>window.removeEventListener('popstate',on);
@@ -102,8 +103,8 @@ function App(){
    const match=location.pathname.match(/^\/product\/([^/]+)/);
    if(match){const p=products.find(x=>x.slug===match[1]); if(p){setSelected(p);setPage('product');}}
  },[products]);
- const filtered=useMemo(()=>products.filter(p=>(category==='All products'||(category==='Offers'?Number(p.mrp)>Number(p.price):p.category===category))&&(`${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase()))),[products,category,query]);
- const categories=useMemo(()=>Array.from(new Set([...products.map(p=>p.category).filter(Boolean),'Offers'])),[products]);
+ const filtered=useMemo(()=>products.filter(p=>(category==='All products'||(catKey(category)==='offers'?Number(p.mrp)>Number(p.price):catKey(p.category)===catKey(category)))&&(`${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase()))),[products,category,query]);
+ const categories=useMemo(()=>{const seen=new Set(),out=[];[...products.map(p=>p.category),'Offers'].forEach(c=>{const k=catKey(c);if(!k||seen.has(k))return;seen.add(k);out.push(String(c).trim().replace(/\s+/g,' '));});return out;},[products]);
  const bestList=useMemo(()=>products.filter(p=>p.best_selling),[products]);
  const newList=useMemo(()=>[...products].sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,4),[products]);
  const unitTotal=(p,q)=>{const slabs=(p.quantity_prices||[]).slice().sort((a,b)=>Number(a.qty)-Number(b.qty));const exact=slabs.find(s=>Number(s.qty)===q);return exact?Number(exact.total):Number(p.price)*q;};
@@ -125,7 +126,7 @@ function App(){
      else show(d.error||'Could not load order status');
    }catch{show('Could not load order status');}
  };
- useEffect(()=>{if(page==='myorders')loadMyOrders();},[page]);
+ useEffect(()=>{if(page==='myorders'||page==='orderdetail')loadMyOrders();},[page]);
  const loadReels=async()=>{if(!supabase)return;const {data}=await supabase.from('reels').select('*').order('created_at',{ascending:false});setReels(data||[]);};
  useEffect(()=>{loadReels();},[]);
  const uploadReel=async e=>{
@@ -161,8 +162,9 @@ function App(){
  };
  const saveTracking=async(id,f)=>{
    if(f.tracking_url&&!/^https?:\/\//i.test(f.tracking_url)){show('Tracking link must start with https://');return;}
-   const {error}=await supabase.from('orders').update(f).eq('id',id);
-   if(error)show(error.message);else{show('Tracking saved');loadAdmin();}
+   let {error}=await supabase.from('orders').update(f).eq('id',id);
+   if(error&&/expected_delivery/i.test(error.message)){const {expected_delivery,...rest}=f;const r2=await supabase.from('orders').update(rest).eq('id',id);if(!r2.error){show('Tracking saved, but delivery date needs the Supabase SQL step first');loadAdmin();return;}error=r2.error;}
+   if(error)show(error.message);else{show('Saved');loadAdmin();}
  };
  useEffect(()=>{if(admin&&isOwner)loadAdmin();},[admin,session,adminTab]);
  const loadMyAffiliate=async()=>{if(!supabase||!session){setAffiliate(null);return null;}const {data}=await supabase.from('affiliates').select('*').eq('user_id',session.user.id).maybeSingle();setAffiliate(data||null);return data||null;};
@@ -247,8 +249,28 @@ function App(){
    if(error){show(error.message);return;}
    await loadMyAffiliate();goHome();show('Welcome to the STIKZO Affiliate Program! 🎉');
  };
+ const affKey=()=>`stikzo-aff-products-${session?.user?.id||'x'}`;
+ const loadAffProducts=async()=>{
+   if(!session||!isAffiliate){setAffProducts([]);return;}
+   let local=[];try{local=JSON.parse(localStorage.getItem(affKey())||'[]');}catch{}
+   let ids=local;
+   try{const {data,error}=await supabase.from('affiliate_products').select('product_id,created_at').eq('user_id',session.user.id).order('created_at',{ascending:false});if(!error&&data){ids=[...data.map(r=>String(r.product_id)),...local.filter(x=>!data.some(r=>String(r.product_id)===x))];}}catch{}
+   setAffProducts(ids);
+ };
+ useEffect(()=>{loadAffProducts();},[session?.user?.id,isAffiliate]);
+ const trackAffProduct=async p=>{
+   if(!session||!p)return;const id=String(p.id);
+   setAffProducts(old=>old.includes(id)?old:[id,...old]);
+   try{const l=JSON.parse(localStorage.getItem(affKey())||'[]');if(!l.includes(id))localStorage.setItem(affKey(),JSON.stringify([id,...l]));}catch{}
+   try{await supabase.from('affiliate_products').upsert({user_id:session.user.id,product_id:p.id},{onConflict:'user_id,product_id',ignoreDuplicates:true});}catch{}
+ };
+ const removeAffProduct=async p=>{
+   const id=String(p.id);setAffProducts(old=>old.filter(x=>x!==id));
+   try{const l=JSON.parse(localStorage.getItem(affKey())||'[]');localStorage.setItem(affKey(),JSON.stringify(l.filter(x=>x!==id)));}catch{}
+   try{await supabase.from('affiliate_products').delete().eq('user_id',session.user.id).eq('product_id',p.id);}catch{}
+ };
  const shareAffiliate=async p=>{
-   if(!affiliate)return;
+   if(!affiliate)return;trackAffProduct(p);
    const url=`${location.origin}/product/${p.slug}?ref=${affiliate.code}`;
    const c=Number(p.affiliate_commission||0);
    if(navigator.share){try{await navigator.share({title:p.name,text:`Check out ${p.name} at STIKZO`,url});}catch{}return;}
@@ -366,11 +388,13 @@ function App(){
  return <><style>{`.search{padding:3px 4px 3px 11px!important;border-radius:10px!important}.search input{padding:5px 0!important;font-size:13px!important}.search input::placeholder{color:#FF9500!important;opacity:1!important;font-weight:600}.search svg{color:#FF9500!important}.search button{background:#171717!important;color:#fff!important;padding:7px 13px!important;font-size:12px!important}@media(min-width:621px){.search{max-width:380px!important}}`}</style><header className="topbar"><Logo/><div className="search"><Search size={17}/><input placeholder="Search for products" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>{setCategory('All products');goPage('home')}}>Search</button></div><button className="cart-button" onClick={()=>setPage('cart')}><ShoppingCart/><b>{cartCount}</b></button><button className="mobile-menu" onClick={()=>setDrawer(!drawer)}><Menu/></button></header>
  <nav className="nav" style={{display:'flex',justifyContent:'space-around',gap:0,padding:'6px 4px',overflowX:'visible'}}>{navItem('Home',Home,'home',goHome)}{navItem('Category',LayoutGrid,'category',()=>goPage('category'))}{navItem('Best selling',Flame,'best',()=>goPage('best'))}{navItem('My orders',Package,'myorders',()=>goPage('myorders'))}</nav>
  <main>
- {page==='home'&&<><section id="products"><div className="section-head"><div><p className="eyebrow">THE STIKZO EDIT</p><h2>{category==='All products'?'Popular products':category}</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{filtered.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!filtered.length&&<div className="empty">No products found. Try another search.</div>}</section></>}
+ {page==='home'&&<><section id="products"><div className="section-head"><div><h2>{category==='All products'?'Popular products':category}</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{filtered.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!filtered.length&&<div className="empty">No products found. Try another search.</div>}</section></>}
  {page==='category'&&<><div className="section-head"><div><p className="eyebrow">BROWSE</p><h2>Category</h2></div></div><div className="category-row">{categories.map(c=><button key={c} className="category" onClick={()=>pickCategory(c)}>{c}<ChevronRight size={16}/></button>)}</div></>}
  {page==='best'&&<><div className="section-head"><div><p className="eyebrow">TOP PICKS</p><h2>Best selling</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{bestList.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!bestList.length&&<div className="empty">No best selling products yet.</div>}</>}
- {page==='myorders'&&<><div className="section-head"><div><p className="eyebrow">YOUR PURCHASES</p><h2>My orders</h2></div></div>{!myOrders.length?<div className="empty">No orders yet. <button className="text-link" onClick={goHome}>Start shopping</button></div>:<div className="box">{myOrders.map(o=><OrderTrack key={o.order_code} o={o} s={myStatus[o.order_code]}/>)}<button className="btn outline" onClick={loadMyOrders}>Refresh status</button></div>}</>}
-{page==='new'&&<><div className="section-head"><div><p className="eyebrow">JUST IN</p><h2>New arrivals</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{newList.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!newList.length&&<div className="empty">No products yet.</div>}</>}
+ {page==='myorders'&&<><div className="section-head"><div><p className="eyebrow">YOUR PURCHASES</p><h2>My orders</h2></div></div>{!myOrders.length?<div className="empty">No orders yet. <button className="text-link" onClick={goHome}>Start shopping</button></div>:<div className="box">{myOrders.map(o=><OrderTrack key={o.order_code} o={o} s={myStatus[o.order_code]} products={products} onOpen={()=>{setViewOrder(o.order_code);goPage('orderdetail');}}/>)}<button className="btn outline" onClick={loadMyOrders}>Refresh status</button></div>}</>}
+{page==='affdash'&&(!isAffiliate?<div className="empty">Affiliate dashboard is only for STIKZO affiliate partners. <button className="text-link" onClick={()=>goPage('partner')}>Join now</button></div>:<><div className="section-head"><div><p className="eyebrow">AFFILIATE</p><h2>Affiliate dashboard</h2></div></div><div className="box" style={{marginBottom:12}}><small className="block">Your affiliate code</small><b>{affiliate.code}</b><CopyBtn text={affiliate.code}/><small className="block" style={{marginTop:6}}>Products you affiliated: <b>{affProducts.filter(id=>products.some(p=>String(p.id)===id)).length}</b></small></div>{!affProducts.length?<div className="empty">No affiliated products yet. Open a product and tap <b>Affiliate this product</b>.</div>:<div className="box">{affProducts.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean).map(p=><div key={p.id} style={{display:'flex',gap:12,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}>{imgOf(p)?<img src={imgOf(p)} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:8,border:'1px solid #eee',cursor:'pointer'}} onClick={()=>openProduct(p)}/>:<div style={{width:64,height:64,background:'#eee',borderRadius:8}}/>}<div style={{flex:1,minWidth:0}}><b style={{display:'block'}}>{p.name}</b><small>{money(p.price)}{Number(p.affiliate_commission)>0&&<> · Earn <b style={{color:'#FF7900'}}>{money(p.affiliate_commission)}</b></>}</small><div style={{display:'flex',gap:8,marginTop:6}}><button type="button" className="btn" style={{padding:'6px 12px'}} onClick={()=>shareAffiliate(p)}>Share link</button><button type="button" className="btn outline" style={{padding:'6px 12px'}} onClick={()=>removeAffProduct(p)}>Remove</button></div></div></div>)}</div>}</>)}
+ {page==='orderdetail'&&(()=>{const o=myOrders.find(x=>x.order_code===viewOrder);if(!o)return <div className="empty">Order not found. <button className="text-link" onClick={()=>goPage('myorders')}>My orders</button></div>;return <OrderDetail o={o} s={myStatus[o.order_code]} products={products} onBack={()=>goPage('myorders')}/>;})()}
+ {page==='new'&&<><div className="section-head"><div><p className="eyebrow">JUST IN</p><h2>New arrivals</h2></div></div>{loading?<p>Loading products…</p>:<div className="products-grid">{newList.map(p=><ProductCard key={p.id} p={p}/>)}</div>}{!newList.length&&<div className="empty">No products yet.</div>}</>}
  {page==='about'&&<div className="box" style={{lineHeight:1.65}}><h2 style={{marginTop:0}}>About Us – STIKZO</h2><p>Welcome to STIKZO, your everyday shopping destination!</p><p>At STIKZO, we believe that shopping should be simple, affordable, and enjoyable. Our goal is to bring you carefully selected products that combine quality, style, and value at budget-friendly prices.</p><p>From everyday essentials to trending products, we aim to make your online shopping experience convenient and hassle-free.</p><h3>Why Choose STIKZO?</h3><ul style={{paddingLeft:20}}><li><b>Premium Picks:</b> Carefully selected products for everyday needs.</li><li><b>Budget-Friendly Deals:</b> Great value at affordable prices.</li><li><b>Quality Focus:</b> Products selected with customer satisfaction in mind.</li><li><b>Easy Shopping:</b> A simple and convenient online shopping experience.</li><li><b>Customer Support:</b> We are here to help you with your shopping queries.</li></ul><p>Our mission is to make quality shopping accessible to everyone without compromising on value.</p><p><b>STIKZO – Smart Shopping, Better Deals!</b></p><p>Thank you for choosing STIKZO. ❤️</p></div>}
  {page==='partner'&&<div className="box" style={{lineHeight:1.65}}><h2 style={{marginTop:0}}>Become a STIKZO Affiliate Partner! 🚀</h2><p>Want to earn money by promoting products online?</p><p>Join the STIKZO Affiliate Program and turn your social media presence into an earning opportunity!</p><h3>How It Works</h3><ol style={{paddingLeft:20}}><li>Join our affiliate program.</li><li>Choose products from our website.</li><li>Share product photos and videos on Instagram, WhatsApp and other social media platforms.</li><li>Bring customers to STIKZO.</li><li>Earn commission for every successful order through your promotion.</li></ol><h3>Commission Structure 💰</h3><ul style={{paddingLeft:20}}><li><b>First 10 Successful Orders:</b> Earn ₹10–₹20 per order, depending on the product.</li><li><b>After 10 Successful Orders:</b> Get a higher, product-specific percentage commission.</li></ul><h3>Payment Policy</h3><ul style={{paddingLeft:20}}><li>Commission is applicable only for successfully delivered orders.</li><li>Cancelled or returned orders are not eligible.</li><li>Payments will be processed within 7–10 working days after successful delivery.</li></ul><h3>Why Join STIKZO?</h3><ul style={{paddingLeft:20}}><li>No joining fee.</li><li>No need to purchase products or maintain stock.</li><li>Promote using your social media accounts.</li><li>Earn based on your successful sales.</li></ul><h3>Ready to Start?</h3><p>Become a part of the STIKZO family and grow with us!</p><p><b>STIKZO – Share, Promote &amp; Earn!</b></p>{isAffiliate&&<p style={{color:'#1b7f3b',fontWeight:700}}>✅ You are a STIKZO Affiliate. Your code: {affiliate.code}</p>}<button className="btn full" style={{background:'#FF9500',color:'#fff',border:'none'}} onClick={startAffiliate}>{isAffiliate?'Start promoting products':'Join STIKZO Affiliate Program'}</button></div>}
  {page==='aff-terms'&&<div className="box"><h2 style={{marginTop:0}}>Terms &amp; Conditions</h2><p className="muted">STIKZO Affiliate Program. Please read everything. Scroll to the bottom to continue.</p><div ref={termsRef} onScroll={onTermsScroll} style={{maxHeight:'55vh',overflowY:'auto',border:'1px solid #ddd',borderRadius:10,padding:12,lineHeight:1.6,fontSize:14}}>
@@ -439,6 +463,7 @@ function App(){
   <button style={mItem} onClick={()=>goPage('best')}>{mic(Flame)}Best selling</button>
   <button style={mItem} onClick={()=>goPage('myorders')}>{mic(Package)}My orders</button>
   <button style={mItem} onClick={()=>{setPage('cart');setDrawer(false)}}>{mic(ShoppingCart)}Cart ({cartCount})</button>
+  {isAffiliate&&<button style={mItem} onClick={()=>goPage('affdash')}>{mic(Megaphone)}Affiliate dashboard</button>}
   <button style={mItem} onClick={()=>goPage('about')}>{mic(Info)}About us</button>
   <button style={{...mItem,background:'#FF9500',color:'#fff',borderRadius:12,fontWeight:700,margin:'10px 0',borderBottom:'none'}} onClick={()=>goPage('partner')}>{mic(Megaphone)}{isAffiliate?'STIKZO Affiliate Partner ✓':'Become a STIKZO Affiliate Partner'}</button>
   {!standalone&&<button style={mItem} onClick={installApp}>{mic(Download,false)}Install app</button>}
@@ -511,7 +536,33 @@ function Description({text}){const [open,setOpen]=useState(false);const t=text||
 function Reviews({reviews}){const avg=reviews.length?(reviews.reduce((a,r)=>a+Number(r.rating),0)/reviews.length).toFixed(1):null;return <section className="box" style={{marginTop:20}}><h3>Customer reviews</h3>{avg&&<p><b>{avg} ★</b> · {reviews.length} review{reviews.length>1?'s':''}</p>}{!reviews.length&&<p className="muted">No reviews yet.</p>}{reviews.map(r=><div key={r.id} style={{borderTop:'1px solid #eee',padding:'10px 0'}}><b>{r.reviewer_name}</b><div style={{color:'#FF7900'}}>{'★'.repeat(r.rating)}{'☆'.repeat(5-r.rating)}</div>{r.comment&&<p style={{margin:'4px 0 0'}}>{r.comment}</p>}</div>)}</section>}
 function CopyBtn({text,all}){const [done,setDone]=useState(false);const go=async()=>{try{await navigator.clipboard.writeText(text);}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');}catch{}t.remove();}setDone(true);setTimeout(()=>setDone(false),1500);};return <button type="button" onClick={go} style={{marginLeft:8,padding:'2px 8px',fontSize:12,border:'1px solid #bbb',borderRadius:6,background:done?'#e8f7e8':'#fff',color:'#111',cursor:'pointer'}}>{done?'Copied ✓':(all?'Copy all':'Copy')}</button>}
 function Stat({label,value}){return <div className="stat"><small>{label}</small><b>{value}</b></div>}
-function TrackingEditor({o,onSave}){const [c,setC]=useState(o.courier||''),[t,setT]=useState(o.tracking_id||''),[u,setU]=useState(o.tracking_url||'');return <div style={{marginTop:8,display:'grid',gap:4,minWidth:170}}><input placeholder="Courier name" value={c} onChange={e=>setC(e.target.value)}/><input placeholder="Tracking ID" value={t} onChange={e=>setT(e.target.value)}/><input placeholder="Tracking link (https://...)" value={u} onChange={e=>setU(e.target.value)}/><button type="button" className="btn outline" onClick={()=>onSave(o.id,{courier:c.trim(),tracking_id:t.trim(),tracking_url:u.trim()})}>Save tracking</button></div>}
-function OrderTrack({o,s}){const st=s?.status||'Pending';const steps=['Pending','Confirmed','Packed','Shipped','Delivered'];const idx=steps.indexOf(st);const safe=s?.tracking_url&&/^https?:\/\//i.test(s.tracking_url);return <div style={{borderBottom:'1px solid #eee',padding:'14px 0'}}><div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}}><div><b>{o.order_code}</b><small className="block">{new Date(o.created_at).toLocaleString()}</small><small className="block">{money(s?.total??o.total)}</small></div><span className="status">{st}</span></div>{(s?.items||[]).map((it,n)=><div key={n} style={{display:'flex',gap:12,alignItems:'center',marginTop:12}}>{it.image_url?<img src={it.image_url} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:8,border:'1px solid #eee'}}/>:<div style={{width:64,height:64,background:'#eee',borderRadius:8}}/>}<div><b style={{display:'block'}}>{it.name}</b><small>Qty: {it.quantity}</small></div></div>)}{st==='Cancelled'?<p style={{color:'#b00020',margin:'10px 0 0'}}>This order was cancelled.</p>:<div style={{display:'flex',marginTop:12}}>{steps.map((x,n)=><div key={x} style={{flex:1,textAlign:'center'}}><div style={{width:18,height:18,borderRadius:'50%',margin:'0 auto',background:n<=idx?'#FF7900':'#ddd'}}/><small style={{display:'block',fontSize:10,marginTop:4,color:n<=idx?'#111':'#888'}}>{x}</small></div>)}</div>}{(s?.courier||s?.tracking_id)?<div style={{marginTop:10}}>{s.courier&&<small className="block">Courier: <b>{s.courier}</b></small>}{s.tracking_id&&<small className="block">Tracking ID: <b>{s.tracking_id}</b><CopyBtn text={s.tracking_id}/></small>}{safe&&<a className="btn" href={s.tracking_url} target="_blank" rel="noopener noreferrer" style={{display:'inline-block',marginTop:8}}>Track order</a>}</div>:<small className="block" style={{marginTop:10,color:'#777'}}>Tracking details will appear here after your order is shipped.</small>}</div>}
+function TrackingEditor({o,onSave}){const [c,setC]=useState(o.courier||''),[t,setT]=useState(o.tracking_id||''),[u,setU]=useState(o.tracking_url||''),[d,setD]=useState(o.expected_delivery||'');return <div style={{marginTop:8,display:'grid',gap:4,minWidth:170}}><input placeholder="Courier name" value={c} onChange={e=>setC(e.target.value)}/><input placeholder="Tracking ID" value={t} onChange={e=>setT(e.target.value)}/><input placeholder="Tracking link (https://...)" value={u} onChange={e=>setU(e.target.value)}/><label style={{fontSize:12,fontWeight:700}}>Expected delivery date</label><input type="date" value={d} onChange={e=>setD(e.target.value)}/><button type="button" className="btn outline" onClick={()=>onSave(o.id,{courier:c.trim(),tracking_id:t.trim(),tracking_url:u.trim(),expected_delivery:d||null})}>Save tracking &amp; delivery date</button></div>}
+const catKey=c=>String(c||'').trim().replace(/\s+/g,' ').toLowerCase();
+const imgOf=p=>(p&&(p.image_url||(Array.isArray(p.images)&&p.images[0])))||'';
+const addrOf=a=>{if(!a||typeof a!=='object')return '';return [a.house_name,a.street,a.city,a.district,a.state,a.pincode].filter(Boolean).join(', ');};
+const fmtDate=d=>{if(!d)return '';const x=new Date(String(d).length<=10?d+'T00:00:00':d);return isNaN(x)?'':x.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});};
+function OrderTrack({o,s,products=[],onOpen}){const st=s?.status||'Pending';const steps=['Pending','Confirmed','Packed','Shipped','Delivered'];const idx=steps.indexOf(st);const safe=s?.tracking_url&&/^https?:\/\//i.test(s.tracking_url);return <div onClick={onOpen} style={{borderBottom:'1px solid #eee',padding:'14px 0',cursor:onOpen?'pointer':'default'}}><div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}}><div><b>{o.order_code}</b><small className="block">{new Date(o.created_at).toLocaleString()}</small><small className="block">{money(s?.total??o.total)}</small></div><span className="status">{st}</span></div>{(s?.items||[]).map((it,n)=><div key={n} style={{display:'flex',gap:12,alignItems:'center',marginTop:12}}>{(()=>{const im=it.image_url||imgOf(products.find(x=>String(x.id)===String(it.product_id)||x.name===it.name));return im?<img src={im} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:8,border:'1px solid #eee'}}/>:<div style={{width:64,height:64,background:'#eee',borderRadius:8}}/>})()}<div><b style={{display:'block'}}>{it.name}</b><small>Qty: {it.quantity}</small></div></div>)}{st==='Cancelled'?<p style={{color:'#b00020',margin:'10px 0 0'}}>This order was cancelled.</p>:<div style={{display:'flex',marginTop:12}}>{steps.map((x,n)=><div key={x} style={{flex:1,textAlign:'center'}}><div style={{width:18,height:18,borderRadius:'50%',margin:'0 auto',background:n<=idx?'#FF7900':'#ddd'}}/><small style={{display:'block',fontSize:10,marginTop:4,color:n<=idx?'#111':'#888'}}>{x}</small></div>)}</div>}{onOpen&&<small style={{display:'block',marginTop:10,color:'#FF7900',fontWeight:700}}>View order details ›</small>}{(s?.courier||s?.tracking_id)?<div style={{marginTop:10}} onClick={e=>e.stopPropagation()}>{s.courier&&<small className="block">Courier: <b>{s.courier}</b></small>}{s.tracking_id&&<small className="block">Tracking ID: <b>{s.tracking_id}</b><CopyBtn text={s.tracking_id}/></small>}{safe&&<a className="btn" href={s.tracking_url} target="_blank" rel="noopener noreferrer" style={{display:'inline-block',marginTop:8}}>Track order</a>}</div>:<small className="block" style={{marginTop:10,color:'#777'}}>Tracking details will appear here after your order is shipped.</small>}</div>}
+function OrderDetail({o,s,products=[],onBack}){
+ const st=s?.status||'Pending';const steps=['Pending','Confirmed','Packed','Shipped','Delivered'];const idx=steps.indexOf(st);
+ const safe=s?.tracking_url&&/^https?:\/\//i.test(s.tracking_url);const addr=addrOf(s?.delivery_address);const ed=fmtDate(s?.expected_delivery);
+ return <div className="box">
+  <button type="button" className="text-link" onClick={onBack} style={{marginBottom:8}}>‹ My orders</button>
+  <h2 style={{margin:'0 0 4px',wordBreak:'break-all'}}>{o.order_code}</h2>
+  <small className="block">{new Date(s?.created_at||o.created_at).toLocaleString()}</small>
+  <span className="status" style={{display:'inline-block',margin:'8px 0 4px'}}>{st}</span>
+  {(s?.items||[]).map((it,n)=>{const pr=products.find(x=>String(x.id)===String(it.product_id)||x.name===it.name);const im=it.image_url||imgOf(pr);const line=it.line_total??(it.unit_price!=null?Number(it.unit_price)*Number(it.quantity):null);
+   return <div key={n} style={{marginTop:14,borderTop:'1px solid #eee',paddingTop:14}}>
+    {im?<img src={im} alt="" style={{width:'100%',maxHeight:320,objectFit:'contain',background:'#fafafa',borderRadius:10,border:'1px solid #eee'}}/>:<div style={{width:'100%',height:180,background:'#eee',borderRadius:10}}/>}
+    <h3 style={{margin:'10px 0 4px'}}>{it.name}</h3>
+    <div>Quantity: <b>{it.quantity}</b></div>
+    {line!=null&&<div>Price: <b>{money(line)}</b>{Number(it.quantity)>1&&it.unit_price!=null&&<small> ({money(it.unit_price)} each)</small>}</div>}
+   </div>;})}
+  {!s&&<p className="muted" style={{marginTop:14}}>Loading order details…</p>}
+  <div style={{marginTop:14,borderTop:'1px solid #eee',paddingTop:14}}><b>Total: {money(s?.total??o.total)}</b> <small>(Cash on Delivery)</small></div>
+  <div style={{marginTop:14}}><b>Delivery address</b><p style={{margin:'4px 0 0'}}>{s?.delivery_address?.full_name&&<>{s.delivery_address.full_name}<br/></>}{addr||'Not available'}{s?.delivery_address?.mobile&&<><br/>📞 {s.delivery_address.mobile}</>}</p></div>
+  <div style={{marginTop:14}}><b>Expected delivery date</b><p style={{margin:'4px 0 0'}}>{st==='Cancelled'?'Order cancelled':(ed||'Will be updated soon')}</p></div>
+  {st!=='Cancelled'&&<div style={{display:'flex',marginTop:16}}>{steps.map((x,n)=><div key={x} style={{flex:1,textAlign:'center'}}><div style={{width:18,height:18,borderRadius:'50%',margin:'0 auto',background:n<=idx?'#FF7900':'#ddd'}}/><small style={{display:'block',fontSize:10,marginTop:4,color:n<=idx?'#111':'#888'}}>{x}</small></div>)}</div>}
+  {(s?.courier||s?.tracking_id)&&<div style={{marginTop:14}}>{s.courier&&<small className="block">Courier: <b>{s.courier}</b></small>}{s.tracking_id&&<small className="block">Tracking ID: <b>{s.tracking_id}</b><CopyBtn text={s.tracking_id}/></small>}{safe&&<a className="btn" href={s.tracking_url} target="_blank" rel="noopener noreferrer" style={{display:'inline-block',marginTop:8}}>Track order</a>}</div>}
+ </div>;}
 function OrderTable({orders,customers=[],productMap={},updateStatus,saveTracking}){return <div className="table-wrap"><table><thead><tr><th>Order</th><th>Customer details</th><th>Total</th><th>Status</th><th>Update</th></tr></thead><tbody>{orders.map(o=>{const c=customers.find(x=>x.mobile===o.mobile)||{};const v=k=>c[k]||o[k]||'';const addr=[v('house_name'),v('street'),v('city'),v('district'),v('state'),v('pincode')].filter(Boolean).join(', ');return <tr key={o.id}><td><b>{o.order_code}</b><small className="block">{new Date(o.created_at).toLocaleString()}</small>{(o.order_items||[]).map((it,n)=>{const pr=productMap[String(it.product_id)]||{};return <div key={n} style={{display:'flex',gap:8,alignItems:'center',marginTop:6}}>{pr.image_url?<img src={pr.image_url} alt="" style={{width:44,height:44,objectFit:'cover',borderRadius:6}}/>:<div style={{width:44,height:44,background:'#eee',borderRadius:6}}/>}<small>{pr.name||it.product_name||it.product_id} × {it.quantity}</small></div>})}</td><td style={{userSelect:'text',minWidth:210}}>{(()=>{const nm=v('full_name')||o.customer_name||'';const ph=o.mobile||v('mobile')||'';return <><div><b>{nm}</b><CopyBtn text={nm}/></div><small className="block">📞 {ph}<CopyBtn text={ph}/></small>{v('email')&&<small className="block">✉ {v('email')}<CopyBtn text={v('email')}/></small>}{addr&&<small className="block">📍 {addr}<CopyBtn text={addr}/></small>}<div style={{marginTop:6}}><CopyBtn all text={[nm,ph,addr].filter(Boolean).join('\n')}/></div></>})()}</td><td>{money(o.total)}</td><td><span className="status">{o.status}</span></td><td><select value={o.status} onChange={e=>updateStatus(o.id,e.target.value)}>{['Pending','Confirmed','Packed','Shipped','Delivered','Cancelled'].map(s=><option>{s}</option>)}</select>{saveTracking&&<TrackingEditor o={o} onSave={saveTracking}/>}</td></tr>})}</tbody></table></div>}
 createRoot(document.getElementById('root')).render(<App/>);
